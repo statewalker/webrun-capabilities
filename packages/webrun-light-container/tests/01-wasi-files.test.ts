@@ -226,6 +226,21 @@ describe.each(modes)("runWasi with CPython for WASI, files %s", (mode) => {
     expect(run.stdout).toBe("too big True\n");
   });
 
+  it("refuses to truncate a file past maxFileBytes with EFBIG", async () => {
+    const files = await memFiles();
+    const run = await runWasi({
+      module: pythonModule(),
+      args: python(
+        "import os, errno; fd = os.open('/big', os.O_WRONLY | os.O_CREAT)\n" +
+          "try:\n  os.ftruncate(fd, 2**40)\nexcept OSError as e:\n  print('too big', e.errno == errno.EFBIG)",
+      ),
+      mounts: [{ path: "/", files }],
+      files: mode,
+      maxFileBytes: 1 << 20,
+    });
+    expect(run.stdout).toBe("too big True\n");
+  });
+
   it.runIf(!hasJspi())("refuses per-operation files where the runtime has no JSPI", async () => {
     const files = await memFiles();
     await expect(
