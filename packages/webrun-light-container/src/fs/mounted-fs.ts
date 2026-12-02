@@ -43,6 +43,10 @@ export class MountedFs implements GuestFs {
     return target;
   }
 
+  assertWritable(path: string): void {
+    this.writable(path);
+  }
+
   stat(path: string): Maybe<EntryStat | undefined> {
     if (this.isMountPath(path)) return DIRECTORY;
     const target = this.resolve(path);

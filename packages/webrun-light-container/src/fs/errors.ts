@@ -14,6 +14,7 @@ export type FsCode =
   | "EROFS"
   | "EXDEV"
   | "EINVAL"
+  | "EFBIG"
   | "EBADF"
   | "ESPIPE"
   | "ENOSYS"
@@ -30,6 +31,7 @@ const CODES: ReadonlySet<string> = new Set<FsCode>([
   "EROFS",
   "EXDEV",
   "EINVAL",
+  "EFBIG",
   "EBADF",
   "ESPIPE",
   "ENOSYS",

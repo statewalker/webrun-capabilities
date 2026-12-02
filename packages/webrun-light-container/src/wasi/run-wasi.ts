@@ -38,6 +38,8 @@ export interface RunWasiOptions {
   files?: FilesMode;
   /** Bytes kept of stdout and of stderr each (default 1 MiB). */
   maxOutputBytes?: number;
+  /** The largest file the guest may write: past it, `EFBIG` (default 256 MiB). */
+  maxFileBytes?: number;
   /** Read-only files the host provides, mounted at `path` (a bootstrap module, say). */
   hostFiles?: { path: string; files: Record<string, string | Uint8Array> }[];
 }
@@ -46,7 +48,10 @@ export interface WasiRunResult {
   exitCode: number;
   stdout: string;
   stderr: string;
-  /** Copy-in only: changes the capability refused when they were written back after the run. */
+  /**
+   * Changes the capability refused when they were written back after the run: copy-in's
+   * replayed changes, and files the guest left open for writing.
+   */
   writeBackErrors: WriteBackError[];
 }
 
@@ -102,6 +107,7 @@ export async function runWasi(options: RunWasiOptions): Promise<WasiRunResult> {
     ),
     ...(options.stdin ? { stdin: options.stdin } : {}),
     ...(options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
+    ...(options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {}),
   });
 
   const raw = host.imports();
@@ -129,8 +135,7 @@ export async function runWasi(options: RunWasiOptions): Promise<WasiRunResult> {
   }
 
   const flushed = host.flushAll();
-  if (isPromise(flushed)) await flushed;
-  const writeBackErrors: WriteBackError[] = [];
+  const writeBackErrors: WriteBackError[] = isPromise(flushed) ? await flushed : flushed;
   for (const snapshot of snapshots) writeBackErrors.push(...(await snapshot.writeBack()));
 
   const decoder = new TextDecoder();

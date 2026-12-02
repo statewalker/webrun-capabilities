@@ -152,6 +152,80 @@ describe.each(modes)("runWasi with CPython for WASI, files %s", (mode) => {
     expect(run.stdout).toBe("hello from stdin\n");
   });
 
+  it("gives the guest an errno for a bad directory descriptor, not a host crash", async () => {
+    const files = await memFiles({ "/a.txt": "a" });
+    const run = await runWasi({
+      module: pythonModule(),
+      args: python(
+        "import os; fd = os.open('/a.txt', os.O_RDONLY)\n" +
+          "try:\n  os.stat('x', dir_fd=fd)\nexcept NotADirectoryError:\n  print('not a directory')",
+      ),
+      mounts: [{ path: "/", files }],
+      files: mode,
+    });
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toBe("not a directory\n");
+  });
+
+  it("refuses to open a layer's file for writing, at open", async () => {
+    const files = await memFiles();
+    const layer = await memFiles({ "/a.txt": "a" });
+    const run = await runWasi({
+      module: pythonModule(),
+      args: python(
+        "import errno\nfor m in ('a', 'r+'):\n  try:\n    open('/layer/a.txt', m)\n    print('opened', m)\n" +
+          "  except OSError as e:\n    print('refused', m, e.errno == errno.EROFS)",
+      ),
+      mounts: [
+        { path: "/", files },
+        { path: "/layer", files: layer, readOnly: true },
+      ],
+      files: mode,
+    });
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toBe("refused a True\nrefused r+ True\n");
+  });
+
+  it("reports a write refused when files are flushed at exit, keeping the run's result", async () => {
+    const store = await memFiles({ "/locked.txt": "old" });
+    // Readable, but every write refused: the refusal comes when the dirty file is written back.
+    const files = Object.assign(Object.create(store), {
+      write: async (path: string, content: Iterable<Uint8Array>) => {
+        if (path === "/locked.txt")
+          throw Object.assign(new Error("EACCES: no writes"), { code: "EACCES" });
+        return store.write(path, content);
+      },
+    }) as typeof store;
+    const run = await runWasi({
+      module: pythonModule(),
+      args: python(
+        "import os; fd = os.open('/locked.txt', os.O_WRONLY); os.write(fd, b'new')\n" +
+          "print('done', flush=True); os._exit(4)",
+      ),
+      mounts: [{ path: "/", files }],
+      files: mode,
+    });
+    expect(run.exitCode).toBe(4);
+    expect(run.stdout).toBe("done\n");
+    expect(run.writeBackErrors).toEqual([{ path: "/locked.txt", code: "EACCES" }]);
+    expect(await readText(store, "/locked.txt")).toBe("old");
+  });
+
+  it("refuses a file larger than maxFileBytes with EFBIG", async () => {
+    const files = await memFiles();
+    const run = await runWasi({
+      module: pythonModule(),
+      args: python(
+        "f = open('/big', 'wb'); f.seek(2**40)\n" +
+          "try:\n  f.write(b'x'); f.flush()\nexcept OSError as e:\n  import errno; print('too big', e.errno == errno.EFBIG)",
+      ),
+      mounts: [{ path: "/", files }],
+      files: mode,
+      maxFileBytes: 1 << 20,
+    });
+    expect(run.stdout).toBe("too big True\n");
+  });
+
   it.runIf(!hasJspi())("refuses per-operation files where the runtime has no JSPI", async () => {
     const files = await memFiles();
     await expect(

@@ -14,6 +14,7 @@ import { codeOf, type FsCode, FsError } from "../fs/errors.js";
 import type { DirEntry, EntryStat, GuestFs } from "../fs/guest-fs.js";
 import { drive, isPromise, type Maybe, wait } from "../fs/maybe.js";
 import { normalisePath, parentOf } from "../fs/paths.js";
+import type { WriteBackError } from "../fs/snapshot-fs.js";
 
 // WASI errno values (wasi_snapshot_preview1).
 const ERRNO: Record<FsCode | "ESUCCESS" | "ENOTSUP", number> = {
@@ -21,6 +22,7 @@ const ERRNO: Record<FsCode | "ESUCCESS" | "ENOTSUP", number> = {
   EACCES: 2,
   EBADF: 8,
   EEXIST: 20,
+  EFBIG: 22,
   EINVAL: 28,
   EIO: 29,
   EISDIR: 31,
@@ -97,6 +99,8 @@ export interface WasiHostOptions {
   stdin?: Uint8Array;
   /** Bytes kept of stdout and of stderr each; output past it is dropped (default 1 MiB). */
   maxOutputBytes?: number;
+  /** The largest file the guest may write: past it, `EFBIG` (default 256 MiB). */
+  maxFileBytes?: number;
 }
 
 /** The imports that may wait on the file system (wrapped in `WebAssembly.Suspending` with JSPI). */
@@ -118,6 +122,9 @@ export const ASYNC_IMPORTS = [
 
 const encoder = new TextEncoder();
 
+/** The largest file a guest may write (in the host's memory until it is written back). */
+export const DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024;
+
 export class WasiHost {
   private memory?: WebAssembly.Memory;
   private readonly fds = new Map<number, Fd>();
@@ -128,12 +135,14 @@ export class WasiHost {
   private readonly fs: GuestFs;
   private readonly args: Uint8Array[];
   private readonly env: Uint8Array[];
+  private readonly maxFileBytes: number;
 
   constructor(options: WasiHostOptions) {
     this.fs = options.fs;
     this.args = options.args.map((a) => encoder.encode(`${a}\0`));
     this.env = Object.entries(options.env).map(([k, v]) => encoder.encode(`${k}=${v}\0`));
     this.stdin = options.stdin ?? new Uint8Array(0);
+    this.maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
     const max = options.maxOutputBytes ?? 1024 * 1024;
     this.out.stdout.max = max;
     this.out.stderr.max = max;
@@ -159,14 +168,24 @@ export class WasiHost {
     return this.out.stderr.bytes();
   }
 
-  /** Writes back every file still open for writing (at the end of a run). */
-  flushAll(): Maybe<void> {
+  /**
+   * Writes back every file still open for writing (at the end of a run). A refused write is
+   * reported, not thrown: the run's result stands.
+   */
+  flushAll(): Maybe<WriteBackError[]> {
     const self = this;
     return drive(
       (function* () {
+        const errors: WriteBackError[] = [];
         for (const fd of self.fds.values()) {
-          if (fd.kind === "file" && fd.dirty) yield* self.flush(fd);
+          if (fd.kind !== "file" || !fd.dirty) continue;
+          try {
+            yield* self.flush(fd);
+          } catch (error) {
+            errors.push({ path: fd.path, code: codeOf(error) });
+          }
         }
+        return errors;
       })(),
     );
   }
@@ -217,9 +236,9 @@ export class WasiHost {
       fd_write: (fd: number, iovs: number, n: number, nwritten: number) =>
         this.guard(() => this.writev(fd, iovs, n, nwritten)),
       path_create_directory: (fd: number, ptr: number, len: number) =>
-        this.guard(this.mkdir(this.pathAt(fd, ptr, len))),
+        this.guard(() => this.mkdir(this.pathAt(fd, ptr, len))),
       path_filestat_get: (fd: number, _flags: number, ptr: number, len: number, buf: number) =>
-        this.guard(this.pathFilestat(this.pathAt(fd, ptr, len), buf)),
+        this.guard(() => this.pathFilestat(this.pathAt(fd, ptr, len), buf)),
       path_filestat_set_times: () => ERRNO.ESUCCESS,
       path_link: () => ERRNO.ENOSYS,
       path_open: (
@@ -232,11 +251,11 @@ export class WasiHost {
         _inheriting: bigint,
         fdflags: number,
         out: number,
-      ) => this.guard(this.open(this.pathAt(fd, ptr, len), oflags, rights, fdflags, out)),
+      ) => this.guard(() => this.open(this.pathAt(fd, ptr, len), oflags, rights, fdflags, out)),
       path_readlink: (fd: number, ptr: number, len: number) =>
-        this.guard(this.readlink(this.pathAt(fd, ptr, len))),
+        this.guard(() => this.readlink(this.pathAt(fd, ptr, len))),
       path_remove_directory: (fd: number, ptr: number, len: number) =>
-        this.guard(this.rmdir(this.pathAt(fd, ptr, len))),
+        this.guard(() => this.rmdir(this.pathAt(fd, ptr, len))),
       path_rename: (
         fd: number,
         ptr: number,
@@ -244,10 +263,10 @@ export class WasiHost {
         fd2: number,
         ptr2: number,
         len2: number,
-      ) => this.guard(this.rename(this.pathAt(fd, ptr, len), this.pathAt(fd2, ptr2, len2))),
+      ) => this.guard(() => this.rename(this.pathAt(fd, ptr, len), this.pathAt(fd2, ptr2, len2))),
       path_symlink: () => ERRNO.ENOSYS,
       path_unlink_file: (fd: number, ptr: number, len: number) =>
-        this.guard(this.unlink(this.pathAt(fd, ptr, len))),
+        this.guard(() => this.unlink(this.pathAt(fd, ptr, len))),
       poll_oneoff: (input: number, output: number, n: number, nevents: number) =>
         this.poll(input, output, n, nevents),
       proc_exit: (code: number) => {
@@ -321,7 +340,9 @@ export class WasiHost {
 
   /** Runs an operation and turns its failure into a WASI errno; `proc_exit` passes through. */
   private guard(
-    op: Generator<unknown, number | undefined, unknown> | (() => number),
+    op:
+      | Generator<unknown, number | undefined, unknown>
+      | (() => number | Generator<unknown, number | undefined, unknown>),
   ): Maybe<number> {
     const fail = (error: unknown): number => {
       if (error instanceof WasiExit) throw error;
@@ -337,7 +358,10 @@ export class WasiHost {
       return ERRNO[codeOf(error)];
     };
     try {
-      const result = typeof op === "function" ? op() : drive(op);
+      // A thunk computes its arguments (a path, a descriptor) inside this try, so a bad one is an
+      // errno for the guest, not an exception out of the import.
+      const started = typeof op === "function" ? op() : op;
+      const result = typeof started === "number" ? started : drive(started);
       if (isPromise<number | undefined>(result)) {
         return result.then((r) => r ?? ERRNO.ESUCCESS, fail);
       }
@@ -470,6 +494,8 @@ export class WasiHost {
       dirty: false,
     };
     if (writable) {
+      // A read-only mount refuses at open, as POSIX does, not when the file is written back.
+      this.fs.assertWritable?.(path);
       if (!stat) {
         const parent = yield* wait(this.fs.stat(parentOf(path)));
         if (!parent) return ERRNO.ENOENT;
@@ -572,7 +598,8 @@ export class WasiHost {
       if (!entry.buffer) return ERRNO.EBADF;
       let offset = at ?? (entry.append ? entry.size : entry.offset);
       for (const [buf, len] of vectors) {
-        entry.buffer = ensure(entry.buffer, offset + len);
+        if (offset + len > this.maxFileBytes) throw new FsError("EFBIG", entry.path);
+        entry.buffer = ensure(entry.buffer, offset + len, this.maxFileBytes);
         entry.buffer.set(this.bytes(buf, len), offset);
         offset += len;
         written += len;
@@ -607,7 +634,8 @@ export class WasiHost {
   private setSize(fd: number, size: number): number {
     const entry = this.file(fd);
     if (!entry.buffer) return ERRNO.EBADF;
-    entry.buffer = ensure(entry.buffer, size);
+    if (size > this.maxFileBytes) throw new FsError("EFBIG", entry.path);
+    entry.buffer = ensure(entry.buffer, size, this.maxFileBytes);
     if (size < entry.size) entry.buffer.fill(0, size, entry.size);
     entry.size = size;
     entry.dirty = true;
@@ -744,9 +772,9 @@ class OutputBuffer {
   }
 }
 
-function ensure(buffer: Uint8Array, size: number): Uint8Array {
+function ensure(buffer: Uint8Array, size: number, max: number): Uint8Array {
   if (buffer.length >= size) return buffer;
-  const grown = new Uint8Array(Math.max(size, buffer.length * 2, 1024));
+  const grown = new Uint8Array(Math.max(size, Math.min(max, Math.max(buffer.length * 2, 1024))));
   grown.set(buffer);
   return grown;
 }

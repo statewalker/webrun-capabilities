@@ -34,4 +34,6 @@ export interface GuestFs {
   /** Removes a file, or an empty directory. */
   remove(path: string): Maybe<void>;
   rename(from: string, to: string): Maybe<void>;
+  /** Throws (`EROFS`) when `path` may not be changed; lets an engine refuse at open. */
+  assertWritable?(path: string): void;
 }
