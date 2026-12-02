@@ -89,7 +89,10 @@ describe.each(modes)("runWasi with CPython for WASI, files %s", (mode) => {
     const files = gated(store, (path) => path === "/locked.txt");
     const run = await runWasi({
       module: pythonModule(),
-      args: python("open('/locked.txt', 'w').write('x'); open('/free.txt', 'w').write('y')"),
+      args: python(
+        "try:\n  open('/locked.txt', 'w').write('x')\nexcept PermissionError:\n  print('refused')\n" +
+          "open('/free.txt', 'w').write('y')",
+      ),
       mounts: [{ path: "/", files }],
       files: mode,
     });
@@ -97,7 +100,7 @@ describe.each(modes)("runWasi with CPython for WASI, files %s", (mode) => {
     expect(await store.exists("/locked.txt")).toBe(false);
     if (mode === "per-operation") {
       // Per operation, the script itself sees the refusal.
-      expect(run.stderr).toContain("PermissionError");
+      expect(run.stdout).toBe("refused\n");
     } else {
       expect(run.writeBackErrors).toEqual([{ path: "/locked.txt", code: "EACCES" }]);
     }
