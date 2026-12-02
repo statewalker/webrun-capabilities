@@ -1,0 +1,32 @@
+# webrun-capabilities
+
+Capabilities and confinement on web APIs alone, for Node, browsers, Workers and Durable Objects.
+
+| Package | What it holds |
+|---|---|
+| [`@statewalker/webrun-biscuit`](packages/webrun-biscuit) | [Biscuit](https://biscuitsec.org) authorization tokens in pure TypeScript: codec, signature chain, Datalog engine, parser, authorizer and builder. No WASM, no Node built-ins. |
+
+Next here: `@statewalker/webrun-light-container`, code run with only the capabilities it is given
+(files, fetch, RPC) and nothing ambient (statewalker/statewalker-root#417).
+
+`webrun-biscuit` moved here from [`statewalker/httpeers`](https://github.com/statewalker/httpeers)
+with its history (statewalker/statewalker-root#98). Pull request numbers in its older commit
+messages refer to httpeers.
+
+## Develop
+
+```bash
+corepack enable
+pnpm install
+pnpm build
+pnpm test          # the main suites
+pnpm test:nightly  # webrun-biscuit against the reference implementation (WASM), run nightly in CI
+pnpm lint:check && pnpm format:check && pnpm typecheck && pnpm typecheck:tests
+```
+
+Releases go through CI only: a changeset (`pnpm changeset`) with the change, then the
+"chore: version packages" pull request publishes on merge (`.changeset/README.md`).
+
+## License
+
+MIT

@@ -1,0 +1,12 @@
+# gitleaks configuration for the CI secret scan (statewalker-ci, `secret-scan: true`).
+# The default rules apply; the allowlist below drops false positives only.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "False positives of generic-api-key"
+regexTarget = "match"
+regexes = [
+  # A TypeScript type annotation (`privateKey: Ed25519PrivateKey`), not a key.
+  '''(?i)[a-z]*key\??:\s*Ed25519PrivateKey''',
+]

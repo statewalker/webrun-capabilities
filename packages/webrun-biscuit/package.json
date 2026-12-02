@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Biscuit authorization tokens in pure TypeScript: proto2 codec, Ed25519 and secp256r1 signature chain, Datalog engine, parser, authorizer and builder. No WASM, no Node built-ins — runs in Node, browsers, Workers and Durable Objects.",
   "bugs": {
-    "url": "https://github.com/statewalker/httpeers/issues"
+    "url": "https://github.com/statewalker/webrun-capabilities/issues"
   },
-  "homepage": "https://github.com/statewalker/httpeers/tree/main/packages/webrun-biscuit#readme",
+  "homepage": "https://github.com/statewalker/webrun-capabilities/tree/main/packages/webrun-biscuit#readme",
   "author": {
     "name": "Mikhail Kotelnikov",
     "email": "mikhail.kotelnikov@gmail.com"
@@ -15,7 +15,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/statewalker/httpeers.git",
+    "url": "git+https://github.com/statewalker/webrun-capabilities.git",
     "directory": "packages/webrun-biscuit"
   },
   "exports": {

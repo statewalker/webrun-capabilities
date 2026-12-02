@@ -1,0 +1,20 @@
+name: Nightly
+
+# The suites the CI of a pull request does not run (statewalker/statewalker-ci's nightly.yml): root
+# `test:nightly` runs @statewalker/webrun-biscuit `test:cross`, against the reference
+# implementation (`@biscuit-auth/biscuit-wasm`), whose spurious `RunLimit` timeouts under CPU
+# contention must never redden a pull request. A failure opens one `bug` + `ci-baseline` issue
+# here; later failures comment on it while it is open.
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  nightly:
+    uses: statewalker/statewalker-ci/.github/workflows/nightly.yml@main
