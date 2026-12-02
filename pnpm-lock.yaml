@@ -6,6 +6,9 @@ settings:
 
 catalogs:
   default:
+    '@antonz/python-wasi':
+      specifier: 3.12.0
+      version: 3.12.0
     '@biomejs/biome':
       specifier: ^2.5.15
       version: 2.6.9
@@ -21,6 +24,12 @@ catalogs:
     '@noble/hashes':
       specifier: ^2.4.0
       version: 2.4.0
+    '@statewalker/webrun-files':
+      specifier: ^0.12.0
+      version: 0.12.0
+    '@statewalker/webrun-files-mem':
+      specifier: ^0.12.0
+      version: 0.12.0
     '@types/node':
       specifier: ^26.6.4
       version: 26.6.11
@@ -94,7 +103,34 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/webrun-light-container:
+    devDependencies:
+      '@antonz/python-wasi':
+        specifier: 'catalog:'
+        version: 3.12.0
+      '@statewalker/webrun-files':
+        specifier: 'catalog:'
+        version: 0.12.0
+      '@statewalker/webrun-files-mem':
+        specifier: 'catalog:'
+        version: 0.12.0
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.4
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.3.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
 packages:
+
+  '@antonz/python-wasi@3.12.0':
+    resolution: {integrity: sha512-HPAJPGMGRU2eBcXbOfyCnqiTUBrXNGJv0hkXaFXk6TQSRYEP2OVrdHE/JKbR2aTXe+A7uI1n42gVFOVHLGJolw==}
 
   '@biomejs/biome@2.6.9':
     resolution: {integrity: sha512-RelCBDzTXu4DBU8c35P4iMrDO80SUjW0OgjDA7CT1z3UcCU5IclWTZ2XnMelI4frQL//xg2K2BQxAhcOKxdPQA==}
@@ -537,6 +573,12 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@statewalker/webrun-files-mem@0.12.0':
+    resolution: {integrity: sha512-q8UZAUs3YIvJDPkYKHFvOhBTas0IKP41SJKDVQwxJbmcGrMyH2AbNRltX086VfA6PhO5TXoQW/UQNAEhUOGGUA==}
+
+  '@statewalker/webrun-files@0.12.0':
+    resolution: {integrity: sha512-8Ygw0JjouDAJ2nNXx8plZkZQ/Pesfdmdtrsyi97sArvjAmzyZ4xZ2e3eyqXEt4MUlc6oG4Q7bVnOvzzQpVWMaA==}
 
   '@turbo/darwin-64@2.11.13':
     resolution: {integrity: sha512-5IT29i4j55E5O66+la7L8Y46ut7dFaNZqrgUIYYNtcpMt9Ql7aYnSQb/6tZ+prE2AfX1RBCAtRJE41txS2rG3w==}
@@ -1076,6 +1118,8 @@ packages:
 
 snapshots:
 
+  '@antonz/python-wasi@3.12.0': {}
+
   '@biomejs/biome@2.6.9':
     optionalDependencies:
       '@biomejs/cli-android-arm64': 2.6.9
@@ -1404,6 +1448,12 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@statewalker/webrun-files-mem@0.12.0':
+    dependencies:
+      '@statewalker/webrun-files': 0.12.0
+
+  '@statewalker/webrun-files@0.12.0': {}
 
   '@turbo/darwin-64@2.11.13':
     optional: true

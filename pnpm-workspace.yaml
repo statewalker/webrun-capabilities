@@ -8,6 +8,11 @@ catalog:
   "@noble/curves": ^2.4.0
   "@noble/hashes": ^2.4.0
   rimraf: ^6.1.3
+  # webrun-light-container: FilesApi is a type-only dependency; the tests run on the in-memory one.
+  "@statewalker/webrun-files": ^0.12.0
+  "@statewalker/webrun-files-mem": ^0.12.0
+  # The CPython for WASI build its tests run (an engine the caller supplies, never shipped).
+  "@antonz/python-wasi": 3.12.0
   rolldown: ^1.2.12
   "@biomejs/biome": ^2.5.15
   "@types/node": ^26.6.4
@@ -22,6 +27,9 @@ catalog:
 # only (an `@statewalker/*` pattern is ignored): a new `@statewalker/` dependency is added to a
 # `minimumReleaseAgeExclude` list here.
 minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - "@statewalker/webrun-files"
+  - "@statewalker/webrun-files-mem"
 
 onlyBuiltDependencies:
   # tsx's bundler; its install script fetches the platform binary.
