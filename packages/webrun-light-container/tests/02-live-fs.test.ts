@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LiveFs } from "../src/fs/live-fs.js";
 import { MountedFs } from "../src/fs/mounted-fs.js";
-import { gated, memFiles } from "./helpers.js";
+import { gated, memFiles, readText } from "./helpers.js";
 
 // The per-operation backend, driven directly (the WASI host waits on it through JSPI): each guest
 // operation is one call on the capability, and the capability's refusal reaches the caller.
@@ -29,6 +29,14 @@ describe("LiveFs: one FilesApi call per guest operation", () => {
     ]);
     expect(await store.exists("/p/c.txt")).toBe(true);
     expect(await store.exists("/p/a.txt")).toBe(false);
+  });
+
+  it("hands out copies: changing what it read never changes the capability's files", async () => {
+    const store = await memFiles({ "/a.txt": "old" });
+    const fs = new LiveFs(store);
+    const bytes = await fs.read("/a.txt", 0, 3);
+    bytes.set(new TextEncoder().encode("new"));
+    expect(await readText(store, "/a.txt")).toBe("old");
   });
 
   it("passes the capability's refusal on unchanged", async () => {

@@ -42,7 +42,9 @@ export class LiveFs implements GuestFs {
       chunks.push(chunk);
       total += chunk.length;
     }
-    if (chunks.length === 1) return chunks[0] as Uint8Array;
+    // Always a copy: a capability may hand out a view of its own storage (MemFilesApi does), and
+    // the guest must not change that without a write.
+    if (chunks.length === 1) return (chunks[0] as Uint8Array).slice();
     const out = new Uint8Array(total);
     let at = 0;
     for (const chunk of chunks) {
