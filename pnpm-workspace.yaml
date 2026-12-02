@@ -13,6 +13,8 @@ catalog:
   "@statewalker/webrun-files-mem": ^0.12.0
   # The CPython for WASI build its tests run (an engine the caller supplies, never shipped).
   "@antonz/python-wasi": 3.12.0
+  "@jitl/quickjs-wasmfile-release-asyncify": ^0.32.0
+  quickjs-emscripten-core: ^0.32.0
   rolldown: ^1.2.12
   "@biomejs/biome": ^2.5.15
   "@types/node": ^26.6.4

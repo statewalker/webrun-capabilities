@@ -40,8 +40,12 @@
     "format": "biome format --write .",
     "prepublishOnly": "pnpm run build"
   },
+  "dependencies": {
+    "quickjs-emscripten-core": "catalog:"
+  },
   "devDependencies": {
     "@antonz/python-wasi": "catalog:",
+    "@jitl/quickjs-wasmfile-release-asyncify": "catalog:",
     "@statewalker/webrun-files": "catalog:",
     "@statewalker/webrun-files-mem": "catalog:",
     "rimraf": "catalog:",

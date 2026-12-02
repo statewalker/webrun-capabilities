@@ -1,25 +1,14 @@
 // One run of a WASI preview 1 program (`_start`) on the mounts it is given. Files are reached per
 // operation through JSPI where the runtime has it, or copied in and written back where it
 // doesn't (`files: "auto"` picks; the others insist).
-import type { FilesCapability } from "../fs/files-capability.js";
-import type { GuestFs } from "../fs/guest-fs.js";
-import { LiveFs } from "../fs/live-fs.js";
 import { isPromise } from "../fs/maybe.js";
-import { MountedFs } from "../fs/mounted-fs.js";
+import { buildGuestTree, type HostFiles, type Mount } from "../fs/mounts.js";
 import { normalisePath } from "../fs/paths.js";
-import { SnapshotFs, type WriteBackError } from "../fs/snapshot-fs.js";
-import { StaticFs } from "../fs/static-fs.js";
+import type { WriteBackError } from "../fs/snapshot-fs.js";
 import { ASYNC_IMPORTS, WasiExit, WasiHost } from "./wasi-host.js";
 
-export interface WasiMount {
-  /** Where the guest sees it. */
-  path: string;
-  files: FilesCapability;
-  /** The folder of `files` mounted (default `/`). */
-  root?: string;
-  /** A layer: readable, every change refused with `EROFS`. */
-  readOnly?: boolean;
-}
+/** A mount of a WASI run (the same for every engine). */
+export type WasiMount = Mount;
 
 export type FilesMode = "auto" | "per-operation" | "copy";
 
@@ -41,7 +30,7 @@ export interface RunWasiOptions {
   /** The largest file the guest may write: past it, `EFBIG` (default 256 MiB). */
   maxFileBytes?: number;
   /** Read-only files the host provides, mounted at `path` (a bootstrap module, say). */
-  hostFiles?: { path: string; files: Record<string, string | Uint8Array> }[];
+  hostFiles?: HostFiles[];
 }
 
 export interface WasiRunResult {
@@ -76,35 +65,14 @@ export async function runWasi(options: RunWasiOptions): Promise<WasiRunResult> {
     );
   }
 
-  const snapshots: SnapshotFs[] = [];
-  const backends: { path: string; readOnly: boolean; fs: GuestFs }[] = await Promise.all(
-    options.mounts.map(async (mount) => {
-      let fs: GuestFs;
-      if (perOperation) {
-        fs = new LiveFs(mount.files, mount.root ?? "/");
-      } else {
-        const snapshot = await SnapshotFs.load(mount.files, mount.root ?? "/");
-        // A layer is never written back.
-        if (!mount.readOnly) snapshots.push(snapshot);
-        fs = snapshot;
-      }
-      return { path: normalisePath(mount.path), readOnly: mount.readOnly === true, fs };
-    }),
-  );
-
-  for (const set of options.hostFiles ?? []) {
-    backends.push({ path: normalisePath(set.path), readOnly: true, fs: new StaticFs(set.files) });
-  }
+  const tree = await buildGuestTree(options.mounts, options.hostFiles ?? [], perOperation);
 
   const cwd = normalisePath(options.cwd ?? "/");
   const host = new WasiHost({
     args: options.args,
     env: { ...options.env, PWD: cwd },
-    fs: new MountedFs(backends),
-    preopens: preopensFor(
-      backends.map((b) => b.path),
-      cwd,
-    ),
+    fs: tree.fs,
+    preopens: preopensFor(tree.mountPaths, cwd),
     ...(options.stdin ? { stdin: options.stdin } : {}),
     ...(options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
     ...(options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {}),
@@ -136,7 +104,7 @@ export async function runWasi(options: RunWasiOptions): Promise<WasiRunResult> {
 
   const flushed = host.flushAll();
   const writeBackErrors: WriteBackError[] = isPromise(flushed) ? await flushed : flushed;
-  for (const snapshot of snapshots) writeBackErrors.push(...(await snapshot.writeBack()));
+  writeBackErrors.push(...(await tree.writeBack()));
 
   const decoder = new TextDecoder();
   return {

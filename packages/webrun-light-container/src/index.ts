@@ -6,7 +6,13 @@ export type {
   FilesCapabilityStats,
 } from "./fs/files-capability.js";
 export type { DirEntry, EntryKind, EntryStat, GuestFs } from "./fs/guest-fs.js";
+export type { HostFiles, Mount } from "./fs/mounts.js";
 export type { WriteBackError } from "./fs/snapshot-fs.js";
+export {
+  type QuickJsRunResult,
+  type RunQuickJsOptions,
+  runQuickJs,
+} from "./quickjs/run-quickjs.js";
 export { PYTHON_BOOTSTRAP_PATH, type RunPythonOptions, runPython } from "./wasi/run-python.js";
 export {
   type FilesMode,
