@@ -29,8 +29,20 @@ export interface MountWire {
 }
 
 /** Errors as they leave the parent: code first, so nothing but the message has to survive. */
-function coded<T>(run: () => Promise<T>): Promise<T> {
-  return run().catch((error: unknown) => {
+function codedCall<T>(revoked: () => boolean, run: () => Promise<T>): Promise<T> {
+  const check = () => {
+    if (revoked())
+      throw Object.assign(new Error("EACCES: the run was stopped"), { code: "EACCES" });
+  };
+  const call = async () => {
+    // A run that was stopped (timed out, destroyed) keeps no access, wherever its guest still is,
+    check();
+    const result = await run();
+    // and a call in flight when it stopped does not hand its result to the guest.
+    check();
+    return result;
+  };
+  return call().catch((error: unknown) => {
     const code = codeOf(error);
     const message = error instanceof Error ? error.message : String(error);
     throw Object.assign(new Error(message.startsWith(code) ? message : `${code}: ${message}`), {
@@ -39,8 +51,15 @@ function coded<T>(run: () => Promise<T>): Promise<T> {
   });
 }
 
-/** The parent side: wraps the caller's capability. */
-export function filesToWire(files: FilesCapability): FilesWire {
+/**
+ * The parent side: wraps the caller's capability. Once `revoked()` is true every call is refused,
+ * so a guest that outlives its run (a timeout the runtime cannot enforce) changes nothing.
+ */
+export function filesToWire(
+  files: FilesCapability,
+  revoked: () => boolean = () => false,
+): FilesWire {
+  const coded = <T>(run: () => Promise<T>) => codedCall(revoked, run);
   return {
     stats: (path) => coded(() => files.stats(path)),
     list: (path, recursive) =>

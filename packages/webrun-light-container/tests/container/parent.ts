@@ -16,10 +16,15 @@ export interface Scenario {
   stdin?: string;
   limits?: { cpuMs?: number; timeoutMs?: number };
   inspect?: boolean;
+  /** Reads of this path wait `ms` first (a slow capability). */
+  slow?: { path: string; ms: number };
+  /** Milliseconds to wait after the first command, before the container is destroyed. */
+  settleMs?: number;
   /** A second command after the first (on the same container, restarted if it was ended). */
   afterwards?: string[];
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -30,7 +35,12 @@ async function store(files: Record<string, string> = {}): Promise<MemFilesApi> {
 }
 
 /** The capability's gate: refuses the denied paths, records every call. */
-function gate(api: MemFilesApi, denied: string[], calls: string[]): FilesCapability {
+function gate(
+  api: MemFilesApi,
+  denied: string[],
+  calls: string[],
+  slow?: Scenario["slow"],
+): FilesCapability {
   const check = (method: string, path: string) => {
     calls.push(`${method} ${path}`);
     if (denied.includes(path))
@@ -40,6 +50,7 @@ function gate(api: MemFilesApi, denied: string[], calls: string[]): FilesCapabil
     read(path, options) {
       return (async function* () {
         check("read", path);
+        if (slow && path === slow.path) await sleep(slow.ms);
         yield* api.read(path, options);
       })();
     },
@@ -94,7 +105,7 @@ export default {
     const mounts = [
       {
         path: "/",
-        files: gate(main, scenario.denied ?? [], calls),
+        files: gate(main, scenario.denied ?? [], calls, scenario.slow),
         ...(scenario.root ? { root: scenario.root } : {}),
       },
     ];
@@ -122,6 +133,7 @@ export default {
           ...(scenario.stdin ? { stdin: encoder.encode(scenario.stdin) } : {}),
         });
         out.runningAfter = container.running;
+        if (scenario.settleMs) await sleep(scenario.settleMs);
       }
       if (scenario.afterwards) {
         if (!container.running) await container.start();

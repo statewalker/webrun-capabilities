@@ -121,7 +121,9 @@ Limits:
   ignore it.
 - `timeoutMs` is the parent's stop where the isolate runs on its own thread (cellb): past it the
   run is abandoned, the isolate ended (exit code 124, `timedOut`), and the next `start()` loads a
-  fresh one. On Cloudflare `cpuMs` is what ends a busy script. **workerd runs a loaded isolate on its parent's thread**, so a
+  fresh one. On Cloudflare `cpuMs` is what ends a busy script. Whatever the runtime, a run's file
+  capabilities are revoked when it ends or times out: a guest that outlives its run gets `EACCES`
+  and changes nothing. **workerd runs a loaded isolate on its parent's thread**, so a
   guest busy loop there blocks the parent's timer too: on workerd nothing stops a runaway script.
   Don't run untrusted scripts on workerd alone.
 - `wallMs` is wall-clock time measured by the parent, not CPU time: no runtime reports an

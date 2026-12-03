@@ -124,14 +124,23 @@ export function createLightContainer(options: LightContainerOptions): LightConta
     return stub.getEntrypoint() as Guest;
   };
 
+  // The runs whose file wires are live: stopping one revokes them.
+  const live = new Set<{ revoked: boolean }>();
+
   const end = () => {
-    const current = stub as Record<symbol, (() => void) | undefined> | undefined;
+    const current = stub as
+      | (Record<symbol, (() => void) | undefined> & { dispose?: () => void })
+      | undefined;
     stub = undefined;
-    // `Symbol.dispose` is not in the ES2022 lib this package targets; runtimes that end stubs
-    // have it.
+    for (const run of live) run.revoked = true;
+    live.clear();
+    // workerd's stubs end with `Symbol.dispose` (not in the ES2022 lib this package targets),
+    // cellb's handles with `dispose()`.
     const dispose = (Symbol as { dispose?: symbol }).dispose;
     try {
-      if (dispose) current?.[dispose]?.();
+      const byDispose = dispose ? current?.[dispose] : undefined;
+      if (byDispose) byDispose.call(current);
+      else current?.dispose?.();
     } catch {
       // Already gone.
     }
@@ -161,31 +170,38 @@ export function createLightContainer(options: LightContainerOptions): LightConta
           ? { maxFileBytes: options.limits.maxFileBytes }
           : {}),
       };
+      const run = { revoked: false };
+      live.add(run);
       const wires: MountWire[] = mounts.map((mount) => ({
         path: mount.path,
-        files: filesToWire(mount.files),
+        files: filesToWire(mount.files, () => run.revoked),
         ...(mount.root !== undefined ? { root: mount.root } : {}),
         ...(mount.readOnly ? { readOnly: true } : {}),
       }));
 
       const started = Date.now();
-      const run = entry.exec(request, wires);
+      const running = entry.exec(request, wires);
       const timeoutMs = options.limits?.timeoutMs;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const outcome = await (timeoutMs === undefined
-        ? run
+        ? running
         : Promise.race([
-            run,
+            running,
             new Promise<"timeout">((resolve) => {
               timer = setTimeout(() => resolve("timeout"), timeoutMs);
             }),
           ])
-      ).finally(() => clearTimeout(timer));
+      ).finally(() => {
+        clearTimeout(timer);
+        // Whatever the outcome, the run's wires die with it.
+        run.revoked = true;
+        live.delete(run);
+      });
       const wallMs = Date.now() - started;
 
       if (outcome === "timeout") {
         // The isolate may still be running the script: it is ended, not reused.
-        run.catch(() => {});
+        running.catch(() => {});
         end();
         return {
           exitCode: 124,

@@ -77,6 +77,37 @@ describe.each(["cellb", "workerd"] as RuntimeName[])("createLightContainer on %s
     expect(answer.report?.network).toMatch(/^refused/);
   });
 
+  it("revokes the files of a run that timed out: a late write never lands", async () => {
+    const answer = await runtime.run({
+      files: { "/slow.txt": "slow" },
+      slow: { path: "/slow.txt", ms: 1_500 },
+      argv: python("open('/slow.txt').read()\nopen('/late.txt', 'w').write('late')"),
+      limits: { timeoutMs: 300 },
+      settleMs: 2_500,
+    });
+    expect(answer.error).toBeUndefined();
+    expect(answer.result?.timedOut).toBe(true);
+    expect(answer.files["/late.txt"]).toBeUndefined();
+    expect(answer.calls).not.toContain("write /late.txt");
+  });
+
+  // See below: on workerd a busy guest blocks the parent, so this runs where the isolate has its
+  // own thread.
+  it.runIf(name === "cellb")(
+    "ends a busy isolate at timeoutMs: it writes nothing afterwards",
+    async () => {
+      const answer = await runtime.run({
+        argv: python("i = 0\nwhile i < 5_000_000: i += 1\nopen('/late.txt', 'w').write('late')"),
+        limits: { timeoutMs: 300 },
+        settleMs: 4_000,
+      });
+      expect(answer.error).toBeUndefined();
+      expect(answer.result?.timedOut).toBe(true);
+      expect(answer.files["/late.txt"]).toBeUndefined();
+      expect(answer.calls).not.toContain("write /late.txt");
+    },
+  );
+
   // workerd runs a loaded isolate on its parent's thread and does not enforce `cpuMs`
   // (its limit enforcer is a no-op outside Cloudflare), so a guest busy loop there blocks the
   // parent's timer too, and nothing can stop it. On Cloudflare `cpuMs` ends such a script; cellb
