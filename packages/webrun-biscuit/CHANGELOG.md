@@ -1,5 +1,12 @@
 # @statewalker/webrun-biscuit
 
+## 0.3.1
+
+### Patch Changes
+
+- bf85eee: Moved from `statewalker/httpeers` to `statewalker/webrun-capabilities`, with its history; the code
+  and the API are unchanged. Issues now go to `statewalker/webrun-capabilities`.
+
 ## 0.3.0
 
 ### Minor Changes

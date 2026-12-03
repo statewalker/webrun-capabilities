@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/webrun-light-container",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "type": "module",
   "description": "Light containers: run one python (CPython for WASI) or node-style (QuickJS) script in a Worker Loader isolate, given only the capabilities its caller passes (files, fetch). Confinement only, no policy.",
