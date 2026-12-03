@@ -130,9 +130,11 @@ Limits:
   capabilities are revoked when it ends or times out: a guest that outlives its run gets `EACCES`
   and changes nothing. **workerd runs a loaded isolate on its parent's thread**, so a
   guest busy loop there blocks the parent's timer too: on workerd nothing stops a runaway script.
-  Don't run untrusted Python on workerd alone. QuickJS stops itself at `timeoutMs` from inside
-  the isolate (exit code 124), so a `node` busy loop ends on workerd too; on Cloudflare, where the
-  clock stands still while a script computes, `cpuMs` is what ends it.
+  QuickJS stops itself at `timeoutMs` from inside the isolate (exit code 124), so a `node` busy
+  loop ends on workerd too, but only between bytecode steps: long work inside one built-in (a huge
+  `JSON.stringify`) overruns it there. Don't run untrusted scripts of either engine on workerd
+  alone. On Cloudflare, where the clock stands still while a script computes, `cpuMs` is what ends
+  them.
 - `wallMs` is wall-clock time measured by the parent, not CPU time: no runtime reports an
   isolate's CPU time to its parent (workerd's tail events carry `cpuTime: 0`).
 - `maxFileBytes` caps one file the guest writes (default 256 MiB).
