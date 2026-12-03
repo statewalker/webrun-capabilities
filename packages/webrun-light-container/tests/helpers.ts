@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import quickjsAsyncify from "@jitl/quickjs-wasmfile-release-asyncify";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { newVariant, type QuickJSAsyncVariant } from "quickjs-emscripten-core";
 
 const require = createRequire(import.meta.url);
 
@@ -107,4 +109,16 @@ export function gated(
       return api.copy(source, target);
     },
   };
+}
+
+let quickjs: QuickJSAsyncVariant | undefined;
+
+/** QuickJS (the asyncify build), the engine a caller would supply, compiled once for all tests. */
+export function quickjsEngine(): QuickJSAsyncVariant {
+  quickjs ??= newVariant(quickjsAsyncify, {
+    wasmModule: new WebAssembly.Module(
+      readFileSync(require.resolve("@jitl/quickjs-wasmfile-release-asyncify/wasm")),
+    ),
+  });
+  return quickjs;
 }

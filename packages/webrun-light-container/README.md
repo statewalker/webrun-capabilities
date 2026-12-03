@@ -5,8 +5,8 @@ caller passes: files, fetch, RPC. Nothing is ambient: no host file system, netwo
 globals the caller didn't give. The package holds mechanisms and confinement only, never policy;
 the policy lives in the capability objects the caller passes (statewalker/statewalker-root#417).
 
-Status: in progress. This first part is the WASI host. The QuickJS runner and the
-`ctx.container`-shaped wrapper over a Worker Loader isolate come next.
+Status: in progress. The WASI host and the QuickJS runner are here; the `ctx.container`-shaped
+wrapper over a Worker Loader isolate comes next.
 
 ## Files: one operation, one capability call
 
@@ -43,4 +43,41 @@ program; `runPython` adds the working directory, which CPython's libc keeps itse
 `sitecustomize` bootstrap on `PYTHONPATH`, skipped under `-S` or `-I`).
 
 The file capability is declared structurally (`FilesCapability`, the part of `FilesApi` used), so
-the package depends on no other package.
+the package depends on no other statewalker package.
+
+## Node-style scripts in QuickJS
+
+```ts
+import { runQuickJs } from "@statewalker/webrun-light-container";
+import { newVariant } from "quickjs-emscripten-core";
+import asyncify from "@jitl/quickjs-wasmfile-release-asyncify";
+
+const engine = newVariant(asyncify, { wasmModule: quickjsWasm }); // compiled once, by the caller
+const run = await runQuickJs({
+  engine,
+  args: ["node", "main.js", "--flag"],   // or ["node", "-e", code]
+  mounts: [{ path: "/", files: projectFiles }],
+  cwd: "/",
+  timeoutMs: 5_000,
+});
+// run.exitCode, run.stdout, run.stderr, run.writeBackErrors, run.timedOut
+```
+
+The guest gets `require` (`fs`, `fs/promises`, `path`, `buffer`, `timers`, `util`, and relative
+or absolute `.js`/`.json` files), `process`, `console`, timers, a small `Buffer` (utf8 only),
+`TextEncoder` and `TextDecoder`. Nothing else: no network, no other built-in modules.
+
+Files are reached per operation on every runtime, without JSPI: QuickJS's asyncify build
+suspends the interpreter while a host function waits on the capability, in synchronous calls
+(`readFileSync`) and in promise jobs alike. `files: "copy"` copies in and writes back instead. A
+refusal is Node's `EACCES` error (`EACCES: permission denied, open '/secret.txt'`), a layer's
+`EROFS`.
+
+Each run instantiates the engine afresh and drops it at the end. `timeoutMs` interrupts a
+runaway script (exit code 124); `memoryBytes` caps its heap; the interpreter's stack is
+bounded (256 KiB: deep recursion is the guest's `InternalError: stack overflow`, or ends the
+run with exit 1 when it exhausts the host's own stack first);
+`process.exit` can't be caught. `timeoutMs` is checked between bytecode steps, so long work
+inside one built-in (a huge `JSON.stringify`) can overrun it (#4).
+Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
+exposed), so an `async` entry point should catch its own errors.
