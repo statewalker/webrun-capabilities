@@ -5,9 +5,6 @@ caller passes: files, fetch, RPC. Nothing is ambient: no host file system, netwo
 globals the caller didn't give. The package holds mechanisms and confinement only, never policy;
 the policy lives in the capability objects the caller passes (statewalker/statewalker-root#417).
 
-Status: in progress. The WASI host, the QuickJS runner and the `ctx.container`-shaped wrapper
-over Worker Loader isolates (Python and QuickJS) are here; the first release comes next.
-
 ## Files: one operation, one capability call
 
 ```ts
