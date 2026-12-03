@@ -38,6 +38,7 @@ minimumReleaseAgeExclude:
   - "@statewalker/webrun-files-mem"
 
 onlyBuiltDependencies:
-  - workerd
   # tsx's bundler; its install script fetches the platform binary.
   - esbuild
+  # The container tests' runtime; its install script fetches the platform binary.
+  - workerd

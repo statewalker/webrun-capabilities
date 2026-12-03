@@ -5,8 +5,8 @@ caller passes: files, fetch, RPC. Nothing is ambient: no host file system, netwo
 globals the caller didn't give. The package holds mechanisms and confinement only, never policy;
 the policy lives in the capability objects the caller passes (statewalker/statewalker-root#417).
 
-Status: in progress. The WASI host and the QuickJS runner are here; the `ctx.container`-shaped
-wrapper over a Worker Loader isolate comes next.
+Status: in progress. The WASI host, the QuickJS runner and the `ctx.container`-shaped wrapper
+over a Worker Loader isolate (Python) are here; QuickJS inside the isolate comes next.
 
 ## Files: one operation, one capability call
 
@@ -81,3 +81,53 @@ run with exit 1 when it exhausts the host's own stack first);
 inside one built-in (a huge `JSON.stringify`) can overrun it (#4).
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.
+
+## A container in a Worker Loader isolate
+
+```ts
+import { createLightContainer } from "@statewalker/webrun-light-container";
+import python from "./python.wasm"; // the caller's engine: CPython for WASI
+
+const container = createLightContainer({
+  loader: env.LOADER,                       // a Worker Loader binding
+  engine: { python },
+  capabilities: {
+    files: [
+      { path: "/", files: projectFiles },   // the caller's capability decides each operation
+      { path: "/layers/lib", files: libFiles, readOnly: true },
+    ],
+    // fetch: env.EGRESS,                    // absent: the isolate has no network
+  },
+  cwd: "/",
+  env: { LANG: "C.UTF-8" },
+  limits: { timeoutMs: 10_000, cpuMs: 1_000 },
+});
+await container.start();
+const run = await container.exec(["python", "-c", "print(open('/in.txt').read())"]);
+// run.exitCode, run.stdout, run.stderr, run.writeBackErrors, run.timedOut, run.wallMs
+await container.destroy();
+```
+
+The isolate gets exactly what the options name: its `env` is empty (no bindings), its global
+`fetch` goes to `capabilities.fetch` or nowhere (`globalOutbound: null`), and its files are the
+caller's capabilities, called back per operation over Worker RPC. A refusal from a capability
+reaches the script as `PermissionError` (`EACCES`), a write to a read-only layer as `EROFS`.
+`inspect()` reports what the isolate itself can reach (its env keys, whether a fetch goes out),
+for audits.
+
+Limits:
+
+- `cpuMs` is passed to the Worker Loader. Cloudflare enforces it; workerd and cellb accept and
+  ignore it.
+- `timeoutMs` is the parent's stop where the isolate runs on its own thread (cellb): past it the
+  run is abandoned, the isolate ended (exit code 124, `timedOut`), and the next `start()` loads a
+  fresh one. On Cloudflare `cpuMs` is what ends a busy script. **workerd runs a loaded isolate on its parent's thread**, so a
+  guest busy loop there blocks the parent's timer too: on workerd nothing stops a runaway script.
+  Don't run untrusted scripts on workerd alone.
+- `wallMs` is wall-clock time measured by the parent, not CPU time: no runtime reports an
+  isolate's CPU time to its parent (workerd's tail events carry `cpuTime: 0`).
+- `maxFileBytes` caps one file the guest writes (default 256 MiB).
+
+The guest Worker is bundled from `guest/` into `src/container/guest-python.generated.ts` by
+`scripts/build-guest.mjs`, which `build`, `test` and both typechecks run first. The tests run the
+same parent Worker on cellb (Node) and workerd.

@@ -12,6 +12,8 @@ import type { Scenario } from "./parent.js";
 
 const require = createRequire(import.meta.url);
 const COMPATIBILITY_DATE = "2026-11-01";
+/** No scenario takes this long: past it a run is reported as hung instead of hanging the suite. */
+const RUN_TIMEOUT_MS = 60_000;
 
 export type RuntimeName = "cellb" | "workerd";
 
@@ -30,7 +32,7 @@ export interface RunAnswer {
     wallMs: number;
   };
   runningAfter?: boolean;
-  then?: RunAnswer["result"];
+  afterwards?: RunAnswer["result"];
   report?: { env: string[]; network: string; jspi: boolean };
   error?: string;
   files: Record<string, string>;
@@ -71,7 +73,11 @@ async function cellb(dir: string): Promise<Runtime> {
   return {
     async run(scenario) {
       const response = await runtime.fetch(
-        new Request("http://light-container/", { method: "POST", body: JSON.stringify(scenario) }),
+        new Request("http://light-container/", {
+          method: "POST",
+          body: JSON.stringify(scenario),
+          signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+        }),
       );
       return (await response.json()) as RunAnswer;
     },
@@ -92,12 +98,17 @@ const config :Workerd.Config = (
 );
 `,
   );
-  const { default: binary } = (await import("workerd")) as unknown as { default: string };
+  const { default: binary } = await import("workerd");
   const child = spawn(
     binary,
     ["serve", join(dir, "config.capnp"), "--experimental", "--control-fd=3"],
     { stdio: ["ignore", "inherit", "inherit", "pipe"] },
   );
+  // SIGKILL: a workerd whose thread is stuck in a guest would not answer SIGTERM in time.
+  const kill = () => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  };
+  process.on("exit", kill);
   const port = await new Promise<number>((resolve, reject) => {
     let buffered = "";
     child.once("exit", (code) => reject(new Error(`workerd exited with ${code}`)));
@@ -118,6 +129,7 @@ const config :Workerd.Config = (
       const response = await fetch(`http://127.0.0.1:${port}/`, {
         method: "POST",
         body: JSON.stringify(scenario),
+        signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
       });
       const text = await response.text();
       try {
@@ -127,7 +139,8 @@ const config :Workerd.Config = (
       }
     },
     async close() {
-      child.kill();
+      process.off("exit", kill);
+      kill();
     },
   };
 }

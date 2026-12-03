@@ -78,7 +78,11 @@ export function filesFromWire(wire: FilesWire): FilesCapability {
   return {
     read(path, options) {
       return (async function* () {
-        yield await wire.read(path, options?.start ?? 0, options?.length ?? Number.MAX_SAFE_INTEGER);
+        yield await wire.read(
+          path,
+          options?.start ?? 0,
+          options?.length ?? Number.MAX_SAFE_INTEGER,
+        );
       })();
     },
     async write(path, content) {

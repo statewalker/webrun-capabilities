@@ -23,7 +23,7 @@ export interface WorkerStub {
 export interface WorkerCode {
   compatibilityDate: string;
   mainModule: string;
-  modules: Record<string, string | WebAssembly.Module | { wasm: Uint8Array | ArrayBuffer }>;
+  modules: Record<string, string | { wasm: WebAssembly.Module | Uint8Array | ArrayBuffer }>;
   env: Record<string, unknown>;
   globalOutbound: unknown;
   limits?: { cpuMs?: number };
@@ -91,7 +91,10 @@ export interface LightContainer {
 }
 
 interface Guest {
-  exec(request: ExecRequest, mounts: MountWire[]): Promise<Omit<ContainerExecResult, "timedOut" | "wallMs"> & { timedOut?: boolean }>;
+  exec(
+    request: ExecRequest,
+    mounts: MountWire[],
+  ): Promise<Omit<ContainerExecResult, "timedOut" | "wallMs"> & { timedOut?: boolean }>;
   inspect(): Promise<IsolateReport>;
 }
 
@@ -109,7 +112,7 @@ export function createLightContainer(options: LightContainerOptions): LightConta
     mainModule: "main.js",
     modules: {
       "main.js": PYTHON_WORKER,
-      "engine.wasm": engine instanceof WebAssembly.Module ? engine : { wasm: engine },
+      "engine.wasm": { wasm: engine },
     },
     env: {},
     globalOutbound: options.capabilities?.fetch ?? null,
@@ -122,10 +125,13 @@ export function createLightContainer(options: LightContainerOptions): LightConta
   };
 
   const end = () => {
-    const current = stub as (WorkerStub & { [Symbol.dispose]?: () => void }) | undefined;
+    const current = stub as Record<symbol, (() => void) | undefined> | undefined;
     stub = undefined;
+    // `Symbol.dispose` is not in the ES2022 lib this package targets; runtimes that end stubs
+    // have it.
+    const dispose = (Symbol as { dispose?: symbol }).dispose;
     try {
-      current?.[Symbol.dispose]?.();
+      if (dispose) current?.[dispose]?.();
     } catch {
       // Already gone.
     }
@@ -181,7 +187,14 @@ export function createLightContainer(options: LightContainerOptions): LightConta
         // The isolate may still be running the script: it is ended, not reused.
         run.catch(() => {});
         end();
-        return { exitCode: 124, stdout: "", stderr: "", writeBackErrors: [], timedOut: true, wallMs };
+        return {
+          exitCode: 124,
+          stdout: "",
+          stderr: "",
+          writeBackErrors: [],
+          timedOut: true,
+          wallMs,
+        };
       }
       return {
         exitCode: outcome.exitCode,

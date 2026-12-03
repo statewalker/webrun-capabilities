@@ -3,10 +3,10 @@
 // engine (`engine.wasm`, the caller's bytes). It holds no capability of its own: each `exec` gets
 // the mounts' files as functions that call back into the parent, and its `env` is empty.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import engine from "./engine.wasm";
+import type { ExecRequest, IsolateReport } from "../src/container/protocol.js";
 import { filesFromWire, type MountWire } from "../src/container/wire.js";
 import { runPython } from "../src/wasi/run-python.js";
-import type { ExecRequest, IsolateReport } from "../src/container/protocol.js";
+import engine from "./engine.wasm";
 
 export default class LightContainerGuest extends WorkerEntrypoint {
   async exec(request: ExecRequest, mounts: MountWire[]) {

@@ -30,15 +30,16 @@
     "src"
   ],
   "scripts": {
-    "build": "rimraf dist && rolldown -c && tsc --emitDeclarationOnly --declaration",
-    "test": "vitest run",
+    "build": "node scripts/build-guest.mjs && rimraf dist && rolldown -c && tsc --emitDeclarationOnly --declaration",
+    "test": "node scripts/build-guest.mjs && vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "typecheck": "node scripts/build-guest.mjs && tsc --noEmit",
+    "typecheck:tests": "node scripts/build-guest.mjs && tsc -p tsconfig.tests.json",
     "clean": "rimraf dist",
-    "lint": "biome check src tests",
+    "lint": "biome check src tests guest scripts",
     "format": "biome format --write .",
-    "prepublishOnly": "pnpm run build"
+    "prepublishOnly": "pnpm run build",
+    "guest": "node scripts/build-guest.mjs"
   },
   "dependencies": {
     "quickjs-emscripten-core": "catalog:"

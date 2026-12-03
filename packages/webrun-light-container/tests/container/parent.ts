@@ -17,7 +17,7 @@ export interface Scenario {
   limits?: { cpuMs?: number; timeoutMs?: number };
   inspect?: boolean;
   /** A second command after the first (on the same container, restarted if it was ended). */
-  then?: string[];
+  afterwards?: string[];
 }
 
 const encoder = new TextEncoder();
@@ -99,7 +99,11 @@ export default {
       },
     ];
     if (scenario.layer) {
-      mounts.push({ path: "/layers/lib", files: await store(scenario.layer), readOnly: true } as never);
+      mounts.push({
+        path: "/layers/lib",
+        files: await store(scenario.layer),
+        readOnly: true,
+      } as never);
     }
     const container = createLightContainer({
       loader: env.LOADER,
@@ -119,9 +123,9 @@ export default {
         });
         out.runningAfter = container.running;
       }
-      if (scenario.then) {
+      if (scenario.afterwards) {
         if (!container.running) await container.start();
-        out.then = await container.exec(scenario.then);
+        out.afterwards = await container.exec(scenario.afterwards);
       }
     } catch (error) {
       out.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
