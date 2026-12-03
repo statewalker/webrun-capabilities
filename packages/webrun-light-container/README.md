@@ -75,7 +75,9 @@ refusal is Node's `EACCES` error (`EACCES: permission denied, open '/secret.txt'
 
 Each run instantiates the engine afresh and drops it at the end. `timeoutMs` interrupts a
 runaway script (exit code 124); `memoryBytes` caps its heap; the interpreter's stack is
-bounded (256 KiB: deep recursion is the guest's `InternalError: stack overflow`);
-`process.exit` can't be caught.
+bounded (256 KiB: deep recursion is the guest's `InternalError: stack overflow`, or ends the
+run with exit 1 when it exhausts the host's own stack first);
+`process.exit` can't be caught. `timeoutMs` is checked between bytecode steps, so long work
+inside one built-in (a huge `JSON.stringify`) can overrun it (#4).
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.

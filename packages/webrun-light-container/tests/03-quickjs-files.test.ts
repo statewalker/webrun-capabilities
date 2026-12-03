@@ -234,6 +234,31 @@ describe.each(modes)("runQuickJs confines the guest, files %s", (mode) => {
     expect(overflow.stderr).toContain("stack overflow");
   });
 
+  it("ends the run, not the host, when the guest exhausts the host's stack", async () => {
+    for (const code of [
+      "function* g(n) { yield* g(n + 1) } g(0).next()",
+      "var o = {}, c = o; for (var i = 0; i < 100000; i++) { c.a = {}; c = c.a } try { JSON.stringify(o) } catch (e) {}",
+    ]) {
+      const result = await run(code);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Maximum call stack size exceeded");
+    }
+  });
+
+  it("writes back what the guest wrote before its run ended that way", async () => {
+    const files = await memFiles();
+    const result = await runQuickJs({
+      engine: quickjsEngine(),
+      files: mode,
+      args: node(
+        "require('fs').writeFileSync('/kept.txt', 'k'); function* g(n) { yield* g(n + 1) } g(0).next()",
+      ),
+      mounts: [{ path: "/", files }],
+    });
+    expect(result.exitCode).toBe(1);
+    expect(await readText(files, "/kept.txt")).toBe("k");
+  });
+
   it("reports a thrown promise or a hostile error object as an uncaught error", async () => {
     const promise = await run("throw Promise.resolve(1)");
     expect(promise.exitCode).toBe(1);

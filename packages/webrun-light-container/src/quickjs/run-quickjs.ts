@@ -61,7 +61,8 @@ const DEFAULT_MAX_OUTPUT = 1 << 20;
 // stack check must trip well before the buffer fills: an overflowing unwind aborts the wasm from a
 // promise callback, outside this run, and takes the host process down. quickjs-emscripten sets
 // both to the same size (`setMaxStackSize`), and its default leaves the interpreter's limit above
-// the 80 KiB buffer; 256 KiB keeps deep recursion inside the host's own JS stack too.
+// the 80 KiB buffer. 256 KiB keeps most recursion inside the host's own JS stack; what still
+// exhausts it (generators, deep JSON) ends the run as the guest's error (below).
 const STACK_BYTES = 256 * 1024;
 const ASYNCIFY_BYTES = 8 * STACK_BYTES;
 const DEFAULT_ASYNCIFY_BYTES = 81920;
@@ -195,9 +196,21 @@ export async function runQuickJs(options: RunQuickJsOptions): Promise<QuickJsRun
       await evaluate("globalThis.__lightContainer.fireTimers()");
     }
   } catch (error) {
-    // A failure of the host itself: what the guest wrote is still written back.
-    await tree.writeBack();
-    throw error;
+    if (error instanceof RangeError && /call stack/i.test(error.message) && !stopped()) {
+      // The guest ran the host's own JS stack out (a recursion QuickJS's limit doesn't catch:
+      // generators, deep JSON). The run ends as the guest's uncaught error; the engine's state is
+      // undefined after this, so no more guest code runs.
+      stderr.write(`Uncaught RangeError: ${error.message}\n`);
+      state.exited = true;
+      state.exitCode = 1;
+    } else {
+      // A failure of the host itself: what the guest wrote is still written back, and the
+      // original error is the one thrown.
+      try {
+        await tree.writeBack();
+      } catch {}
+      throw error;
+    }
   }
 
   const writeBackErrors = await tree.writeBack();
