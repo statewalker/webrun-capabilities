@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Runtime, type RuntimeName, startRuntime } from "./container/harness.js";
 
 const python = (code: string) => ["python", "-c", code];
+const node = (code: string) => ["node", "-e", code];
 
 // The light container in a Worker Loader isolate, on the runtimes it targets: cellb on Node
 // (files copied in on Node 22, per operation where the isolate has JSPI) and workerd (JSPI: per
@@ -75,6 +76,42 @@ describe.each(["cellb", "workerd"] as RuntimeName[])("createLightContainer on %s
     expect(answer.error).toBeUndefined();
     expect(answer.report?.env).toEqual([]);
     expect(answer.report?.network).toMatch(/^refused/);
+  });
+
+  it("runs a node-style script in QuickJS through the same capabilities", async () => {
+    const answer = await runtime.run({
+      files: { "/in.txt": "21", "/secret.txt": "no" },
+      denied: ["/secret.txt"],
+      argv: node(
+        "const fs = require('fs'); const n = Number(fs.readFileSync('/in.txt', 'utf8'));\n" +
+          "fs.mkdirSync('/out', { recursive: true }); fs.writeFileSync('/out/answer.txt', String(n * 2));\n" +
+          "try { fs.readFileSync('/secret.txt'); } catch (e) { console.log(e.code); }\n" +
+          "console.log(process.argv.length, typeof fetch);",
+      ),
+    });
+    expect(answer.error).toBeUndefined();
+    expect(answer.result?.stderr).toBe("");
+    expect(answer.result?.stdout).toBe("EACCES\n1 undefined\n");
+    expect(answer.result?.exitCode).toBe(0);
+    expect(answer.files["/out/answer.txt"]).toBe("42");
+    expect(answer.calls).toContain("write /out/answer.txt");
+  });
+
+  it("stops a runaway QuickJS script at timeoutMs, on every runtime", async () => {
+    const answer = await runtime.run({
+      argv: node("for (;;) {}"),
+      limits: { timeoutMs: 1_000 },
+      afterwards: node("console.log('fresh')"),
+    });
+    expect(answer.error).toBeUndefined();
+    expect(answer.result?.timedOut).toBe(true);
+    expect(answer.result?.exitCode).toBe(124);
+    expect(answer.afterwards?.stdout).toBe("fresh\n");
+  });
+
+  it("refuses a command for an engine the container was not given", async () => {
+    const answer = await runtime.run({ engines: ["python"], argv: node("1") });
+    expect(answer.error).toMatch(/no engine for "node"/);
   });
 
   it("revokes the files of a run that timed out: a late write never lands", async () => {

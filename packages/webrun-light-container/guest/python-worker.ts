@@ -4,9 +4,11 @@
 // the mounts' files as functions that call back into the parent, and its `env` is empty.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { ExecRequest, IsolateReport } from "../src/container/protocol.js";
-import { filesFromWire, type MountWire } from "../src/container/wire.js";
+import type { MountWire } from "../src/container/wire.js";
 import { runPython } from "../src/wasi/run-python.js";
 import engine from "./engine.wasm";
+import { inspectIsolate } from "./inspect.js";
+import { mountsFromWire } from "./mounts.js";
 
 export default class LightContainerGuest extends WorkerEntrypoint {
   async exec(request: ExecRequest, mounts: MountWire[]) {
@@ -17,28 +19,11 @@ export default class LightContainerGuest extends WorkerEntrypoint {
       cwd: request.cwd,
       ...(request.stdin ? { stdin: request.stdin } : {}),
       ...(request.maxFileBytes !== undefined ? { maxFileBytes: request.maxFileBytes } : {}),
-      mounts: mounts.map((mount) => ({
-        path: mount.path,
-        files: filesFromWire(mount.files),
-        ...(mount.root !== undefined ? { root: mount.root } : {}),
-        ...(mount.readOnly ? { readOnly: true } : {}),
-      })),
+      mounts: mountsFromWire(mounts),
     });
   }
 
-  /** What the isolate itself can reach: its env bindings, and the network. */
-  async inspect(): Promise<IsolateReport> {
-    let network: string;
-    try {
-      const response = await fetch("http://light-container.invalid/");
-      network = `reached (${response.status})`;
-    } catch (error) {
-      network = `refused: ${error instanceof Error ? error.message : String(error)}`;
-    }
-    return {
-      env: Object.keys((this as unknown as { env?: object }).env ?? {}),
-      network,
-      jspi: typeof (WebAssembly as unknown as { Suspending?: unknown }).Suspending === "function",
-    };
+  inspect(): Promise<IsolateReport> {
+    return inspectIsolate((this as unknown as { env?: object }).env);
   }
 }

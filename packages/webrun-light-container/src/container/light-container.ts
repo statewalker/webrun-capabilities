@@ -1,12 +1,13 @@
-// A light container: one engine in a Worker Loader isolate, shaped like `ctx.container` (start,
-// exec, destroy). The isolate gets exactly what the caller passes and nothing else: its `env` is
+// A light container: its engines in Worker Loader isolates, shaped like `ctx.container` (start,
+// exec, destroy). Each isolate gets exactly what the caller passes and nothing else: its `env` is
 // empty, its global `fetch` goes to the `fetch` capability or nowhere (`globalOutbound: null`),
-// and its files are the caller's capabilities, reached per operation over RPC. The engine is the
+// and its files are the caller's capabilities, reached per operation over RPC. The engines are the
 // caller's bytes. No policy lives here: the capabilities carry it.
 import type { Mount } from "../fs/mounts.js";
 import { normalisePath } from "../fs/paths.js";
 import type { WriteBackError } from "../fs/snapshot-fs.js";
 import { PYTHON_WORKER } from "./guest-python.generated.js";
+import { QUICKJS_WORKER } from "./guest-quickjs.generated.js";
 import type { ExecRequest, IsolateReport } from "./protocol.js";
 import { filesToWire, type MountWire } from "./wire.js";
 
@@ -17,6 +18,8 @@ export interface WorkerLoader {
 
 export interface WorkerStub {
   getEntrypoint(name?: string): unknown;
+  /** cellb's handles end their isolate here; workerd's stubs with `Symbol.dispose`. */
+  dispose?(): void;
 }
 
 /** The `WorkerCode` a light container hands to the loader. */
@@ -42,10 +45,27 @@ export interface LightContainerLimits {
   maxFileBytes?: number;
 }
 
+export type EngineModule = WebAssembly.Module | Uint8Array | ArrayBuffer;
+
+export type EngineName = "python" | "quickjs";
+
+/** The engine a command runs on, by its `argv[0]`. */
+const ENGINE_OF: Record<string, EngineName> = {
+  python: "python",
+  python3: "python",
+  node: "quickjs",
+};
+
+const GUEST: Record<EngineName, string> = { python: PYTHON_WORKER, quickjs: QUICKJS_WORKER };
+
 export interface LightContainerOptions {
   loader: WorkerLoader;
-  /** The engine, as the caller's bytes or compiled module: CPython for WASI. */
-  engine: { python: WebAssembly.Module | Uint8Array | ArrayBuffer };
+  /**
+   * The engines, as the caller's bytes or compiled modules; at least one. `python` is CPython for
+   * WASI; `quickjs` is the wasm of `@jitl/quickjs-wasmfile-release-asyncify` 0.32 (its `/wasm`
+   * export), the build whose glue the guest carries.
+   */
+  engine: { python?: EngineModule; quickjs?: EngineModule };
   /** Everything the guest may reach. Nothing else is there. */
   capabilities?: {
     /** File mounts: the first is usually `/`; read-only ones are layers. */
@@ -80,13 +100,16 @@ export interface ContainerExecResult {
 
 export interface LightContainer {
   readonly running: boolean;
-  /** Loads the isolate. A destroyed container starts a fresh one. */
+  /** Loads an isolate per engine. A destroyed container starts fresh ones. */
   start(): Promise<void>;
-  /** Runs one command (`["python", "-c", "…"]`) in the isolate. */
+  /**
+   * Runs one command in the isolate of its engine: `["python", …]` (or `python3`) on CPython,
+   * `["node", …]` on QuickJS.
+   */
   exec(argv: string[], options?: ExecOptions): Promise<ContainerExecResult>;
-  /** What the isolate itself can reach (env bindings, network): for audits and tests. */
+  /** What the isolates themselves can reach (env bindings, network), merged: for audits and tests. */
   inspect(): Promise<IsolateReport>;
-  /** Ends the isolate. */
+  /** Ends the isolates. */
   destroy(): Promise<void>;
 }
 
@@ -104,23 +127,39 @@ let containers = 0;
 
 export function createLightContainer(options: LightContainerOptions): LightContainer {
   const mounts = options.capabilities?.files ?? [];
-  const engine = options.engine.python;
-  let stub: WorkerStub | undefined;
+  const engines = (Object.keys(GUEST) as EngineName[]).filter(
+    (name) => options.engine[name] !== undefined,
+  );
+  if (engines.length === 0) throw new Error("a light container needs an engine: python or quickjs");
+  // One isolate per engine, loaded on first use.
+  const stubs = new Map<EngineName, WorkerStub>();
 
-  const code = (): WorkerCode => ({
+  const code = (name: EngineName) => (): WorkerCode => ({
     compatibilityDate: options.compatibilityDate ?? DEFAULT_COMPATIBILITY_DATE,
     mainModule: "main.js",
     modules: {
-      "main.js": PYTHON_WORKER,
-      "engine.wasm": { wasm: engine },
+      "main.js": GUEST[name],
+      "engine.wasm": { wasm: options.engine[name] as EngineModule },
     },
     env: {},
     globalOutbound: options.capabilities?.fetch ?? null,
     ...(options.limits?.cpuMs !== undefined ? { limits: { cpuMs: options.limits.cpuMs } } : {}),
   });
 
-  const guest = (): Guest => {
-    if (!stub) throw new Error("the light container is not running: call start() first");
+  const running = () => {
+    if (stubs.size === 0) throw new Error("the light container is not running: call start() first");
+  };
+
+  const guest = (argv: string[]): Guest => {
+    running();
+    const command = argv[0] ?? "";
+    const name = ENGINE_OF[command.slice(command.lastIndexOf("/") + 1)];
+    const stub = name ? stubs.get(name) : undefined;
+    if (!stub) {
+      throw new Error(
+        `no engine for "${command}": python and python3 run on engine.python, node on engine.quickjs`,
+      );
+    }
     return stub.getEntrypoint() as Guest;
   };
 
@@ -128,39 +167,41 @@ export function createLightContainer(options: LightContainerOptions): LightConta
   const live = new Set<{ revoked: boolean }>();
 
   const end = () => {
-    const current = stub as
-      | (Record<symbol, (() => void) | undefined> & { dispose?: () => void })
-      | undefined;
-    stub = undefined;
+    const current = [...stubs.values()];
+    stubs.clear();
     for (const run of live) run.revoked = true;
     live.clear();
     // workerd's stubs end with `Symbol.dispose` (not in the ES2022 lib this package targets),
     // cellb's handles with `dispose()`.
     const dispose = (Symbol as { dispose?: symbol }).dispose;
-    try {
-      const byDispose = dispose ? current?.[dispose] : undefined;
-      if (byDispose) byDispose.call(current);
-      else current?.dispose?.();
-    } catch {
-      // Already gone.
+    for (const stub of current) {
+      try {
+        const byDispose = dispose
+          ? (stub as unknown as Record<symbol, (() => void) | undefined>)[dispose]
+          : undefined;
+        if (byDispose) byDispose.call(stub);
+        else stub.dispose?.();
+      } catch {
+        // Already gone.
+      }
     }
   };
 
   return {
     get running() {
-      return stub !== undefined;
+      return stubs.size > 0;
     },
 
     async start() {
-      if (stub) return;
-      // A fresh id per start: the loader caches by id, and a destroyed container must not get
-      // its old isolate back.
+      if (stubs.size > 0) return;
+      // Fresh ids per start: the loader caches by id, and a destroyed container must not get its
+      // old isolates back.
       const id = `light-container-${++containers}-${crypto.randomUUID()}`;
-      stub = options.loader.get(id, code);
+      for (const name of engines) stubs.set(name, options.loader.get(`${id}-${name}`, code(name)));
     },
 
     async exec(argv, execOptions = {}) {
-      const entry = guest();
+      const entry = guest(argv);
       const request: ExecRequest = {
         argv,
         env: { ...options.env, ...execOptions.env },
@@ -169,6 +210,7 @@ export function createLightContainer(options: LightContainerOptions): LightConta
         ...(options.limits?.maxFileBytes !== undefined
           ? { maxFileBytes: options.limits.maxFileBytes }
           : {}),
+        ...(options.limits?.timeoutMs !== undefined ? { timeoutMs: options.limits.timeoutMs } : {}),
       };
       const run = { revoked: false };
       live.add(run);
@@ -217,13 +259,22 @@ export function createLightContainer(options: LightContainerOptions): LightConta
         stdout: outcome.stdout,
         stderr: outcome.stderr,
         writeBackErrors: outcome.writeBackErrors,
-        timedOut: false,
+        // QuickJS stops itself at the same limit, where the parent's timer may not run (workerd).
+        timedOut: outcome.timedOut === true,
         wallMs,
       };
     },
 
-    inspect() {
-      return guest().inspect();
+    async inspect() {
+      running();
+      const reports = await Promise.all(
+        [...stubs.values()].map((stub) => (stub.getEntrypoint() as Guest).inspect()),
+      );
+      return {
+        env: [...new Set(reports.flatMap((report) => report.env))],
+        network: [...new Set(reports.map((report) => report.network))].join("; "),
+        jspi: reports.every((report) => report.jspi),
+      };
     },
 
     async destroy() {
