@@ -3,3 +3,4 @@ dist/
 .turbo/
 *.tsbuildinfo
 .env
+packages/webrun-light-container/src/container/*.generated.ts

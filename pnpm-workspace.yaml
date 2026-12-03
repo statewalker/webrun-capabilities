@@ -15,6 +15,9 @@ catalog:
   "@antonz/python-wasi": 3.12.0
   "@jitl/quickjs-wasmfile-release-asyncify": ^0.32.0
   quickjs-emscripten-core: ^0.32.0
+  # The light container's tests on the runtimes it targets: cellb on Node, and workerd.
+  "@statewalker/cellb": ^0.18.0
+  workerd: 1.20261129.1
   rolldown: ^1.2.12
   "@biomejs/biome": ^2.5.15
   "@types/node": ^26.6.4
@@ -30,9 +33,12 @@ catalog:
 # `minimumReleaseAgeExclude` list here.
 minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
+  - "@statewalker/cellb"
   - "@statewalker/webrun-files"
   - "@statewalker/webrun-files-mem"
 
 onlyBuiltDependencies:
   # tsx's bundler; its install script fetches the platform binary.
   - esbuild
+  # The container tests' runtime; its install script fetches the platform binary.
+  - workerd

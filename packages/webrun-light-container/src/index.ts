@@ -1,3 +1,16 @@
+export {
+  type ContainerExecResult,
+  createLightContainer,
+  type ExecOptions,
+  type LightContainer,
+  type LightContainerLimits,
+  type LightContainerOptions,
+  type WorkerCode,
+  type WorkerLoader,
+  type WorkerStub,
+} from "./container/light-container.js";
+export type { IsolateReport } from "./container/protocol.js";
+export type { FilesWire, MountWire } from "./container/wire.js";
 export { codeOf, type FsCode, FsError } from "./fs/errors.js";
 export type {
   FileKind,
