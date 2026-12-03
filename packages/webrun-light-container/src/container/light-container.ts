@@ -131,7 +131,7 @@ export function createLightContainer(options: LightContainerOptions): LightConta
     (name) => options.engine[name] !== undefined,
   );
   if (engines.length === 0) throw new Error("a light container needs an engine: python or quickjs");
-  // One isolate per engine, loaded on first use.
+  // One isolate per engine, each set up at start() (the loader builds it on its first call).
   const stubs = new Map<EngineName, WorkerStub>();
 
   const code = (name: EngineName) => (): WorkerCode => ({
