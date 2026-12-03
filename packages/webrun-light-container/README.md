@@ -6,7 +6,7 @@ globals the caller didn't give. The package holds mechanisms and confinement onl
 the policy lives in the capability objects the caller passes (statewalker/statewalker-root#417).
 
 Status: in progress. The WASI host, the QuickJS runner and the `ctx.container`-shaped wrapper
-over a Worker Loader isolate (Python) are here; QuickJS inside the isolate comes next.
+over Worker Loader isolates (Python and QuickJS) are here; the first release comes next.
 
 ## Files: one operation, one capability call
 
@@ -82,15 +82,16 @@ inside one built-in (a huge `JSON.stringify`) can overrun it (#4).
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.
 
-## A container in a Worker Loader isolate
+## A container in Worker Loader isolates
 
 ```ts
 import { createLightContainer } from "@statewalker/webrun-light-container";
-import python from "./python.wasm"; // the caller's engine: CPython for WASI
+import python from "./python.wasm";   // CPython for WASI
+import quickjs from "./quickjs.wasm"; // @jitl/quickjs-wasmfile-release-asyncify@0.32's /wasm
 
 const container = createLightContainer({
   loader: env.LOADER,                       // a Worker Loader binding
-  engine: { python },
+  engine: { python, quickjs },          // the caller's bytes; either one is enough
   capabilities: {
     files: [
       { path: "/", files: projectFiles },   // the caller's capability decides each operation
@@ -104,15 +105,20 @@ const container = createLightContainer({
 });
 await container.start();
 const run = await container.exec(["python", "-c", "print(open('/in.txt').read())"]);
+const js = await container.exec(["node", "-e", "console.log(require('fs').readFileSync('/in.txt', 'utf8'))"]);
 // run.exitCode, run.stdout, run.stderr, run.writeBackErrors, run.timedOut, run.wallMs
 await container.destroy();
 ```
 
-The isolate gets exactly what the options name: its `env` is empty (no bindings), its global
+`python` and `python3` commands run on CPython, `node` commands on QuickJS (the `require`,
+`process` and `fs` of the QuickJS section above), each engine in an isolate of its own. The
+QuickJS guest carries the glue of one build, so `engine.quickjs` must be that build's wasm.
+
+Each isolate gets exactly what the options name: its `env` is empty (no bindings), its global
 `fetch` goes to `capabilities.fetch` or nowhere (`globalOutbound: null`), and its files are the
 caller's capabilities, called back per operation over Worker RPC. A refusal from a capability
 reaches the script as `PermissionError` (`EACCES`), a write to a read-only layer as `EROFS`.
-`inspect()` reports what the isolate itself can reach (its env keys, whether a fetch goes out),
+`inspect()` reports what the isolates themselves can reach (its env keys, whether a fetch goes out),
 for audits.
 
 Limits:
@@ -125,7 +131,9 @@ Limits:
   capabilities are revoked when it ends or times out: a guest that outlives its run gets `EACCES`
   and changes nothing. **workerd runs a loaded isolate on its parent's thread**, so a
   guest busy loop there blocks the parent's timer too: on workerd nothing stops a runaway script.
-  Don't run untrusted scripts on workerd alone.
+  Don't run untrusted Python on workerd alone. QuickJS stops itself at `timeoutMs` from inside
+  the isolate (exit code 124), so a `node` busy loop ends on workerd too; on Cloudflare, where the
+  clock stands still while a script computes, `cpuMs` is what ends it.
 - `wallMs` is wall-clock time measured by the parent, not CPU time: no runtime reports an
   isolate's CPU time to its parent (workerd's tail events carry `cpuTime: 0`).
 - `maxFileBytes` caps one file the guest writes (default 256 MiB).

@@ -6,6 +6,8 @@ export interface ExecRequest {
   cwd: string;
   stdin?: Uint8Array;
   maxFileBytes?: number;
+  /** The container's `timeoutMs`, for engines that can stop themselves (QuickJS). */
+  timeoutMs?: number;
 }
 
 /** What the isolate can reach, from inside it (`LightContainer.inspect`). */

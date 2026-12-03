@@ -4,6 +4,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { createLightContainer, type FilesCapability, type WorkerLoader } from "../../src/index.js";
 import python from "./python.wasm";
+import quickjs from "./quickjs.wasm";
 
 export interface Scenario {
   files?: Record<string, string>;
@@ -16,6 +17,8 @@ export interface Scenario {
   stdin?: string;
   limits?: { cpuMs?: number; timeoutMs?: number };
   inspect?: boolean;
+  /** The engines the container gets (default both). */
+  engines?: ("python" | "quickjs")[];
   /** Reads of this path wait `ms` first (a slow capability). */
   slow?: { path: string; ms: number };
   /** Milliseconds to wait after the first command, before the container is destroyed. */
@@ -118,7 +121,11 @@ export default {
     }
     const container = createLightContainer({
       loader: env.LOADER,
-      engine: { python },
+      engine: Object.fromEntries(
+        Object.entries({ python, quickjs }).filter(([name]) =>
+          (scenario.engines ?? ["python", "quickjs"]).includes(name as never),
+        ),
+      ),
       capabilities: { files: mounts },
       ...(scenario.cwd ? { cwd: scenario.cwd } : {}),
       ...(scenario.env ? { env: scenario.env } : {}),

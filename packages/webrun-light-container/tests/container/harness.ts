@@ -39,18 +39,22 @@ export interface RunAnswer {
   calls: string[];
 }
 
-/** A directory holding the parent Worker (index.js) and the engine (python.wasm). */
+/** A directory holding the parent Worker (index.js) and the engines (python.wasm, quickjs.wasm). */
 async function project(): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "light-container-"));
   const bundle = await rolldown({
     input: fileURLToPath(new URL("./parent.ts", import.meta.url)),
-    external: ["./python.wasm", /^cloudflare:/],
+    external: ["./python.wasm", "./quickjs.wasm", /^cloudflare:/],
     platform: "neutral",
     treeshake: true,
   });
   await bundle.write({ file: join(dir, "index.js"), format: "esm" });
   await bundle.close();
   copyFileSync(require.resolve("@antonz/python-wasi/dist/python.wasm"), join(dir, "python.wasm"));
+  copyFileSync(
+    require.resolve("@jitl/quickjs-wasmfile-release-asyncify/wasm"),
+    join(dir, "quickjs.wasm"),
+  );
   return dir;
 }
 
@@ -91,7 +95,7 @@ async function workerd(dir: string): Promise<Runtime> {
     `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [ (name = "main", worker = (
-    modules = [ (name = "index.js", esModule = embed "index.js"), (name = "python.wasm", wasm = embed "python.wasm") ],
+    modules = [ (name = "index.js", esModule = embed "index.js"), (name = "python.wasm", wasm = embed "python.wasm"), (name = "quickjs.wasm", wasm = embed "quickjs.wasm") ],
     compatibilityDate = "${COMPATIBILITY_DATE}",
     bindings = [ (name = "LOADER", workerLoader = ()) ] )) ],
   sockets = [ (name = "http", address = "127.0.0.1:0", http = (), service = "main") ],

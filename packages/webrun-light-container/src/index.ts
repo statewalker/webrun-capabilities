@@ -1,6 +1,8 @@
 export {
   type ContainerExecResult,
   createLightContainer,
+  type EngineModule,
+  type EngineName,
   type ExecOptions,
   type LightContainer,
   type LightContainerLimits,
