@@ -75,7 +75,9 @@ runaway script (exit code 124); `memoryBytes` caps its heap; the interpreter's s
 bounded (256 KiB: deep recursion is the guest's `InternalError: stack overflow`, or ends the
 run with exit 1 when it exhausts the host's own stack first);
 `process.exit` can't be caught. `timeoutMs` is checked between bytecode steps, so long work
-inside one built-in (a huge `JSON.stringify`) can overrun it (#4).
+inside one built-in (a huge `JSON.stringify`) can overrun it when `runQuickJs` is called directly.
+For a hard stop, run the script through `createLightContainer` (below): the parent ends the
+isolate at `timeoutMs` from outside on cellb, and `cpuMs` does on Cloudflare.
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.
 

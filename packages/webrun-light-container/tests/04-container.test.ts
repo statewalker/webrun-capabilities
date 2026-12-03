@@ -109,6 +109,28 @@ describe.each(["cellb", "workerd"] as RuntimeName[])("createLightContainer on %s
     expect(answer.afterwards?.stdout).toBe("fresh\n");
   });
 
+  // #4: QuickJS checks its own deadline only between bytecode steps, so long work inside one C
+  // call (a huge JSON.stringify) overruns it. The parent's timer ends the isolate from outside,
+  // where the isolate has its own thread (cellb; on Cloudflare cpuMs does). On workerd the parent
+  // shares the guest's thread and the run overruns (README).
+  it.runIf(name === "cellb")("ends QuickJS stuck inside one long C call at timeoutMs", async () => {
+    const started = Date.now();
+    const answer = await runtime.run({
+      argv: node(
+        "var s = '\\\\'.repeat(1 << 26);\n" +
+          "for (var i = 0; i < 20; i++) { try { JSON.stringify(s) } catch (e) {} }",
+      ),
+      limits: { timeoutMs: 1_500 },
+      afterwards: node("console.log('fresh')"),
+    });
+    expect(answer.error).toBeUndefined();
+    expect(answer.result?.timedOut).toBe(true);
+    expect(answer.result?.exitCode).toBe(124);
+    expect(answer.result?.wallMs).toBeLessThan(5_000);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(answer.afterwards?.stdout).toBe("fresh\n");
+  });
+
   it("refuses a command for an engine the container was not given", async () => {
     const answer = await runtime.run({ engines: ["python"], argv: node("1") });
     expect(answer.error).toMatch(/no engine for "node"/);
