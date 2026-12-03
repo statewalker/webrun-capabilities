@@ -204,6 +204,55 @@ describe.each(modes)("runQuickJs, files %s", (mode) => {
   });
 });
 
+describe.each(modes)("runQuickJs confines the guest, files %s", (mode) => {
+  const run = (code: string) =>
+    memFiles({ "/a.txt": "A" }).then((files) =>
+      runQuickJs({
+        engine: quickjsEngine(),
+        files: mode,
+        args: node(code),
+        mounts: [{ path: "/", files }],
+        timeoutMs: 5_000,
+      }),
+    );
+
+  it("turns runaway recursion into the guest's stack overflow", async () => {
+    const result = await run("function f() { return f() + 1 } f()");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("stack overflow");
+  });
+
+  it("survives file operations deep in a recursion", async () => {
+    const deep = await run(
+      "var fs = require('fs'); function f(n) { if (n === 0) return fs.readFileSync('/a.txt', 'utf8'); return f(n - 1) } console.log(f(500))",
+    );
+    expect(deep.stdout).toBe("A\n");
+    const overflow = await run(
+      "var fs = require('fs'); function f(n) { if (n % 10 === 0) fs.statSync('/a.txt'); return f(n + 1) + 1 } f(1)",
+    );
+    expect(overflow.exitCode).toBe(1);
+    expect(overflow.stderr).toContain("stack overflow");
+  });
+
+  it("reports a thrown promise or a hostile error object as an uncaught error", async () => {
+    const promise = await run("throw Promise.resolve(1)");
+    expect(promise.exitCode).toBe(1);
+    const hostile = await run(
+      "throw { get message() { require('fs').statSync('/a.txt'); return 'm' }, toJSON() { require('fs').statSync('/a.txt') } }",
+    );
+    expect(hostile.exitCode).toBe(1);
+  });
+
+  it("keeps the run's result when guest code reached from the host touches files", async () => {
+    const result = await run(
+      "require('fs').writeFileSync('/out.txt', 'x');" +
+        "globalThis.__lightContainer.nextTimer = function () { require('fs').statSync('/a.txt'); return -1 };" +
+        "setTimeout(function () {}, 5)",
+    );
+    expect(result.timedOut).toBe(false);
+  });
+});
+
 describe("runQuickJs, per operation", () => {
   it("makes each file operation one call on the capability, when it happens", async () => {
     const files = gated(await memFiles({ "/a.txt": "a" }), () => false);

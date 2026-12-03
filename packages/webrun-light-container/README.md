@@ -74,6 +74,8 @@ refusal is Node's `EACCES` error (`EACCES: permission denied, open '/secret.txt'
 `EROFS`.
 
 Each run instantiates the engine afresh and drops it at the end. `timeoutMs` interrupts a
-runaway script (exit code 124); `memoryBytes` caps its heap; `process.exit` can't be caught.
+runaway script (exit code 124); `memoryBytes` caps its heap; the interpreter's stack is
+bounded (256 KiB: deep recursion is the guest's `InternalError: stack overflow`);
+`process.exit` can't be caught.
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.

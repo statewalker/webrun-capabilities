@@ -56,6 +56,15 @@ export interface QuickJsRunResult {
 }
 
 const DEFAULT_MAX_OUTPUT = 1 << 20;
+
+// The interpreter's stack, and the buffer asyncify saves the suspended wasm stack into. QuickJS's
+// stack check must trip well before the buffer fills: an overflowing unwind aborts the wasm from a
+// promise callback, outside this run, and takes the host process down. quickjs-emscripten sets
+// both to the same size (`setMaxStackSize`), and its default leaves the interpreter's limit above
+// the 80 KiB buffer; 256 KiB keeps deep recursion inside the host's own JS stack too.
+const STACK_BYTES = 256 * 1024;
+const ASYNCIFY_BYTES = 8 * STACK_BYTES;
+const DEFAULT_ASYNCIFY_BYTES = 81920;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -90,12 +99,15 @@ export async function runQuickJs(options: RunQuickJsOptions): Promise<QuickJsRun
   const maxOutput = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT;
   const stdout = new Output(maxOutput);
   const stderr = new Output(maxOutput);
-  const state = { exited: false, exitCode: 0, timedOut: false };
+  // `suspendable`: inside an async evaluation or job, where a host function may suspend. Guest
+  // code the host reaches synchronously (a getter, `toJSON`) may not wait on a file.
+  const state = { exited: false, exitCode: 0, timedOut: false, suspendable: false };
   const deadline = options.timeoutMs === undefined ? Infinity : Date.now() + options.timeoutMs;
   const stopped = () => state.exited || state.timedOut;
 
   const quickjs = await newQuickJSAsyncWASMModuleFromVariant(options.engine);
   const runtime = quickjs.newRuntime();
+  boundStack(quickjs, runtime);
   if (options.memoryBytes !== undefined) runtime.setMemoryLimit(options.memoryBytes);
   runtime.setInterruptHandler(() => {
     if (state.exited) return true;
@@ -123,6 +135,7 @@ export async function runQuickJs(options: RunQuickJsOptions): Promise<QuickJsRun
       state.exitCode = code;
     },
     stopped,
+    canWait: () => state.suspendable || options.files === "copy",
   });
 
   // An error the script didn't catch ends the run, as in node. (After process.exit, the `Exit`
@@ -133,15 +146,28 @@ export async function runQuickJs(options: RunQuickJsOptions): Promise<QuickJsRun
       state.exited = true;
       state.exitCode = 1;
     }
-    error.dispose();
+    // dump() disposes some values itself (a promise).
+    if (error.alive) error.dispose();
   };
-  const evaluate = async (code: string) => {
-    const result = await ctx.evalCodeAsync(code);
-    if (result.error) uncaught(result.error);
-    else result.value.dispose();
+  const suspendable = async <T>(run: () => Promise<T>): Promise<T> => {
+    state.suspendable = true;
+    try {
+      return await run();
+    } finally {
+      state.suspendable = false;
+    }
+  };
+  /** Evaluates guest code; its value when it is a number, else -1. */
+  const evaluate = async (code: string): Promise<number> => {
+    const result = await suspendable(() => ctx.evalCodeAsync(code));
+    if (result.error) {
+      uncaught(result.error);
+      return -1;
+    }
+    return result.value.consume((v) => (ctx.typeof(v) === "number" ? ctx.getNumber(v) : -1));
   };
 
-  const boot = await ctx.evalCodeAsync(GUEST_NODE, "light-container:node.js");
+  const boot = await suspendable(() => ctx.evalCodeAsync(GUEST_NODE, "light-container:node.js"));
   if (boot.error) {
     const message = describe(ctx, boot.error);
     boot.error.dispose();
@@ -149,25 +175,29 @@ export async function runQuickJs(options: RunQuickJsOptions): Promise<QuickJsRun
   }
   boot.value.dispose();
 
-  await evaluate("globalThis.__lightContainer.main()");
-  while (!stopped()) {
-    while (!stopped() && runtime.hasPendingJob()) {
-      const job = await runOneJob(runtime);
-      if ("error" in job) uncaught(job.error);
-      if (Date.now() > deadline) state.timedOut = true;
+  try {
+    await evaluate("globalThis.__lightContainer.main()");
+    while (!stopped()) {
+      while (!stopped() && runtime.hasPendingJob()) {
+        const job = await suspendable(() => runOneJob(runtime));
+        if ("error" in job) uncaught(job.error);
+        if (Date.now() > deadline) state.timedOut = true;
+      }
+      if (stopped()) break;
+      const delay = await evaluate("globalThis.__lightContainer.nextTimer()");
+      if (delay < 0) break;
+      if (Date.now() + delay > deadline) {
+        await sleep(Math.max(0, deadline - Date.now()));
+        state.timedOut = true;
+        break;
+      }
+      await sleep(delay);
+      await evaluate("globalThis.__lightContainer.fireTimers()");
     }
-    if (stopped()) break;
-    const next = ctx.evalCode("globalThis.__lightContainer.nextTimer()");
-    const delay = next.error ? -1 : next.value.consume((v) => ctx.getNumber(v));
-    if (next.error) uncaught(next.error);
-    if (delay < 0) break;
-    if (Date.now() + delay > deadline) {
-      await sleep(Math.max(0, deadline - Date.now()));
-      state.timedOut = true;
-      break;
-    }
-    await sleep(delay);
-    await evaluate("globalThis.__lightContainer.fireTimers()");
+  } catch (error) {
+    // A failure of the host itself: what the guest wrote is still written back.
+    await tree.writeBack();
+    throw error;
   }
 
   const writeBackErrors = await tree.writeBack();
@@ -184,21 +214,45 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * An uncaught value as node prints it. It reads only `name`, `message` and `stack` (never
+ * `toJSON` or `dump`, which run more guest code), and only when they are strings.
+ */
 function describe(ctx: QuickJSAsyncContext, error: QuickJSHandle): string {
-  const value = ctx.dump(error) as { name?: string; message?: string; stack?: string } | unknown;
-  if (value && typeof value === "object" && "message" in value) {
-    const {
-      name = "Error",
-      message = "",
-      stack = "",
-    } = value as {
-      name?: string;
-      message?: string;
-      stack?: string;
-    };
-    return `Uncaught ${name}: ${message}${stack ? `\n${stack.replace(/\n$/, "")}` : ""}`;
+  if (ctx.typeof(error) !== "object" && ctx.typeof(error) !== "function") {
+    return `Uncaught ${String(ctx.dump(error))}`;
   }
-  return `Uncaught ${JSON.stringify(value)}`;
+  const text = (key: string): string | undefined => {
+    try {
+      return ctx
+        .getProp(error, key)
+        .consume((v) => (ctx.typeof(v) === "string" ? ctx.getString(v) : undefined));
+    } catch {
+      return undefined;
+    }
+  };
+  const message = text("message");
+  if (message === undefined) return "Uncaught [object]";
+  const stack = text("stack");
+  return `Uncaught ${text("name") ?? "Error"}: ${message}${stack ? `\n${stack.replace(/\n$/, "")}` : ""}`;
+}
+
+/**
+ * Bounds the interpreter's stack, then grows asyncify's buffer past it. The buffer's size is a
+ * field of the emscripten module's `Asyncify` object with a minified name: found by its default
+ * value, and the run refuses to start when it isn't there (another build of the engine).
+ */
+function boundStack(quickjs: object, runtime: { setMaxStackSize(bytes: number): void }): void {
+  const asyncify = (quickjs as { module?: { Asyncify?: Record<string, unknown> } }).module
+    ?.Asyncify;
+  const key = asyncify && Object.keys(asyncify).find((k) => asyncify[k] === DEFAULT_ASYNCIFY_BYTES);
+  runtime.setMaxStackSize(STACK_BYTES);
+  if (!asyncify || !key || asyncify[key] !== STACK_BYTES) {
+    throw new Error(
+      "runQuickJs: this QuickJS build's asyncify stack can't be sized (an asyncify build of quickjs-emscripten 0.32 is needed)",
+    );
+  }
+  asyncify[key] = ASYNCIFY_BYTES;
 }
 
 interface HostOptions {
@@ -211,6 +265,8 @@ interface HostOptions {
   exit(code: number): void;
   setExitCode(code: number): void;
   stopped(): boolean;
+  /** Whether a file operation may wait now (per operation, only inside async evaluation). */
+  canWait(): boolean;
 }
 
 /** The `__lc` object the guest's node environment is built on. */
@@ -242,7 +298,7 @@ function installHost(ctx: QuickJSAsyncContext, host: HostOptions): void {
   // A file operation on path arguments.
   const fileOp = (name: string, op: (...args: string[]) => Maybe<unknown>, argc = 1) => {
     asyncified(name, (...handles) => {
-      if (host.stopped()) return fsError(new FsError("EIO"));
+      if (host.stopped() || !host.canWait()) return fsError(new FsError("EIO"));
       const args = handles.slice(0, argc).map((h) => normalisePath(ctx.getString(h)));
       let result: Maybe<unknown>;
       try {
@@ -267,7 +323,7 @@ function installHost(ctx: QuickJSAsyncContext, host: HostOptions): void {
   fileOp("readFile", (path) => readWhole(fs, path));
   // writeFile takes bytes, so it is bound by hand.
   asyncified("writeFile", (pathHandle, dataHandle) => {
-    if (host.stopped()) return fsError(new FsError("EIO"));
+    if (host.stopped() || !host.canWait()) return fsError(new FsError("EIO"));
     const path = normalisePath(ctx.getString(pathHandle));
     const data = ctx.getArrayBuffer(dataHandle).consume((bytes) => bytes.value.slice());
     try {
