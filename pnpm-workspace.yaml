@@ -16,7 +16,7 @@ catalog:
   "@jitl/quickjs-wasmfile-release-asyncify": ^0.32.0
   quickjs-emscripten-core: ^0.32.0
   # The light container's tests on the runtimes it targets: cellb on Node, and workerd.
-  "@statewalker/cellb": ^0.18.0
+  "@statewalker/cellb": ^0.21.1
   workerd: 1.20261129.1
   rolldown: ^1.2.12
   "@biomejs/biome": ^2.5.15
