@@ -28,8 +28,8 @@ catalogs:
       specifier: ^2.4.0
       version: 2.4.0
     '@statewalker/cellb':
-      specifier: ^0.18.0
-      version: 0.18.0
+      specifier: ^0.21.1
+      version: 0.21.1
     '@statewalker/webrun-files':
       specifier: ^0.12.0
       version: 0.12.0
@@ -129,7 +129,7 @@ importers:
         version: 0.32.0
       '@statewalker/cellb':
         specifier: 'catalog:'
-        version: 0.18.0(esbuild@0.28.2)(typescript@7.0.2)
+        version: 0.21.1(esbuild@0.28.2)(typescript@7.0.2)
       '@statewalker/webrun-files':
         specifier: 'catalog:'
         version: 0.12.0
@@ -643,8 +643,8 @@ packages:
     resolution: {integrity: sha512-foW427VBLJ3G87bsnvQTZCc9zYe0Fq1wH0pz1I6BlKLKXcArIAyTkHtq0iT2llmhcMQt9T/p6l5PpQQh+6O8uQ==}
     engines: {node: '>=22'}
 
-  '@statewalker/cellb@0.18.0':
-    resolution: {integrity: sha512-K6DnhrW0I7MFsmQQ5NAlj6PGdp7dXSvT1QZkf7vQTq1sk4blaQFnaDYDSw/ilKnFHi4ydyDeVVKLLIhO7fbh1Q==}
+  '@statewalker/cellb@0.21.1':
+    resolution: {integrity: sha512-+jwTr07EfLUPEY2Tc62OzMvQX7KbUFxLm8abylBi011FP735ZViLltS4iYNaPsfRhUhxYeFSFNtmqnVHjtJnbQ==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
@@ -1835,7 +1835,7 @@ snapshots:
 
   '@sqlite.org/sqlite-wasm@3.54.1-build1': {}
 
-  '@statewalker/cellb@0.18.0(esbuild@0.28.2)(typescript@7.0.2)':
+  '@statewalker/cellb@0.21.1(esbuild@0.28.2)(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
