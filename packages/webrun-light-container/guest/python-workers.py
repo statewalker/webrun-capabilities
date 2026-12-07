@@ -11,6 +11,12 @@
 # parent's refusals into Python's errors (`EACCES` is PermissionError). The interpreter's own
 # modules stay where Pyodide keeps them. Each run gets a fresh `__main__`; modules a script
 # imports from the mounts are dropped after the run.
+#
+# This routing is not a boundary: it runs in the script's own interpreter, which can reach it. The
+# boundary is the parent, which roots each mount's wire and refuses changes to a read-only one
+# before a call reaches the capability. The interpreter is one per container and a run can change
+# it for the next run of that container (a patched module, an import hook): a container's runs
+# trust each other, and runs that must not get a container each. The parent runs them one at a time.
 import builtins
 import errno
 import io

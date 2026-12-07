@@ -30,6 +30,8 @@ export interface Scenario {
   slow?: { path: string; ms: number };
   /** Milliseconds to wait after the first command, before the container is destroyed. */
   settleMs?: number;
+  /** A command run at the same time as the first, on the same container. */
+  alongside?: string[];
   /** A second command after the first (on the same container, restarted if it was ended). */
   afterwards?: string[];
 }
@@ -119,10 +121,11 @@ export default {
         ...(scenario.root ? { root: scenario.root } : {}),
       },
     ];
-    if (scenario.layer) {
+    const layer = scenario.layer ? await store(scenario.layer) : undefined;
+    if (layer) {
       mounts.push({
         path: "/layers/lib",
-        files: await store(scenario.layer),
+        files: layer,
         readOnly: true,
       } as never);
     }
@@ -144,9 +147,11 @@ export default {
       await container.start();
       if (scenario.inspect) out.report = await container.inspect();
       if (scenario.argv) {
-        out.result = await container.exec(scenario.argv, {
+        const first = container.exec(scenario.argv, {
           ...(scenario.stdin ? { stdin: encoder.encode(scenario.stdin) } : {}),
         });
+        if (scenario.alongside) out.alongside = await container.exec(scenario.alongside);
+        out.result = await first;
         out.runningAfter = container.running;
         if (scenario.settleMs) await sleep(scenario.settleMs);
       }
@@ -160,6 +165,7 @@ export default {
       await container.destroy();
     }
     out.files = await snapshot(main);
+    if (layer) out.layerFiles = await snapshot(layer);
     out.calls = calls;
     return Response.json(out);
   },

@@ -9,6 +9,7 @@ import type {
   FilesCapabilityEntry,
   FilesCapabilityStats,
 } from "../fs/files-capability.js";
+import { isWithin, joinPath, normalisePath, relativeTo } from "../fs/paths.js";
 
 export interface FilesWire {
   stats(path: string): Promise<FilesCapabilityStats | undefined>;
@@ -51,28 +52,53 @@ function codedCall<T>(revoked: () => boolean, run: () => Promise<T>): Promise<T>
   });
 }
 
+/** Limits the parent enforces on a mount's wire, wherever the guest's own checks run. */
+export interface WireLimits {
+  /** Every path is placed under it; nothing above it is reachable. */
+  root?: string;
+  /** Every change is refused with `EROFS`. */
+  readOnly?: boolean;
+}
+
 /**
  * The parent side: wraps the caller's capability. Once `revoked()` is true every call is refused,
  * so a guest that outlives its run (a timeout the runtime cannot enforce) changes nothing.
+ * `limits` are applied here, not in the guest: an engine whose routing runs in the script's own
+ * interpreter (python-workers) hands the script the wire itself.
  */
 export function filesToWire(
   files: FilesCapability,
   revoked: () => boolean = () => false,
+  limits: WireLimits = {},
 ): FilesWire {
   const coded = <T>(run: () => Promise<T>) => codedCall(revoked, run);
+  const root = normalisePath(limits.root ?? "/");
+  // `normalisePath` never climbs above `/`, so the result stays under `root`.
+  const inRoot = (path: string) => joinPath(root, normalisePath(String(path)));
+  const change = <T>(path: string, run: () => Promise<T>) =>
+    coded(() => {
+      if (limits.readOnly)
+        throw Object.assign(new Error(`EROFS: read-only mount: '${path}'`), { code: "EROFS" });
+      return run();
+    });
   return {
-    stats: (path) => coded(() => files.stats(path)),
+    stats: (path) => coded(() => files.stats(inRoot(path))),
     list: (path, recursive) =>
       coded(async () => {
         const entries: FilesCapabilityEntry[] = [];
-        for await (const entry of files.list(path, { recursive })) entries.push({ ...entry });
+        for await (const entry of files.list(inRoot(path), { recursive })) {
+          const inner = normalisePath(entry.path);
+          // An entry the capability lists outside the root is not the guest's to see.
+          if (!isWithin(inner, root)) continue;
+          entries.push({ ...entry, path: relativeTo(inner, root) });
+        }
         return entries;
       }),
     read: (path, start, length) =>
       coded(async () => {
         const chunks: Uint8Array[] = [];
         let total = 0;
-        for await (const chunk of files.read(path, { start, length })) {
+        for await (const chunk of files.read(inRoot(path), { start, length })) {
           chunks.push(chunk);
           total += chunk.length;
         }
@@ -85,10 +111,10 @@ export function filesToWire(
         }
         return out;
       }),
-    write: (path, data) => coded(() => files.write(path, [data])),
-    mkdir: (path) => coded(() => files.mkdir(path)),
-    remove: (path) => coded(() => files.remove(path)),
-    move: (source, target) => coded(() => files.move(source, target)),
+    write: (path, data) => change(path, () => files.write(inRoot(path), [data])),
+    mkdir: (path) => change(path, () => files.mkdir(inRoot(path))),
+    remove: (path) => change(path, () => files.remove(inRoot(path))),
+    move: (source, target) => change(source, () => files.move(inRoot(source), inRoot(target))),
   };
 }
 

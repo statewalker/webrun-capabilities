@@ -33,9 +33,11 @@ export interface RunAnswer {
   };
   runningAfter?: boolean;
   afterwards?: RunAnswer["result"];
+  alongside?: RunAnswer["result"];
   report?: { env: string[]; network: string; jspi: boolean };
   error?: string;
   files: Record<string, string>;
+  layerFiles?: Record<string, string>;
   calls: string[];
 }
 

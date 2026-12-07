@@ -106,9 +106,17 @@ call waits on the capability through `run_sync` (JSPI). A file opened for writin
 in one call when it is closed. Modules on `sys.path` entries under a mount are imported through the
 files too. A refusal (`EACCES`) is `PermissionError`, a read-only mount's `EROFS` an `OSError`.
 
+That routing runs inside the script's interpreter, so it is no boundary: a script can reach the
+raw mount wires. The parent is the boundary: it roots each wire at the mount's `root` and refuses
+every change to a read-only mount with `EROFS` before the call reaches the capability, whatever
+the guest does.
+
 Known limits: only those functions are routed (no file descriptors from `os.open`, no symlinks,
 no `os.walk` past `scandir`'s view), and the interpreter keeps its own modules where Pyodide
-keeps them. The guest is `guest/python-workers.py`.
+keeps them. The interpreter is one per container: a container's commands run one at a time, and a
+run can leave changes in the interpreter (a patched module, an import hook) that the container's
+later runs inherit, with their stdin and env. Runs that must not trust each other get a container
+each. The guest is `guest/python-workers.py`.
 
 ## A container in Worker Loader isolates
 

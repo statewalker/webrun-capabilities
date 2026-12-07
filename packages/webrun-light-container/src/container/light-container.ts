@@ -214,6 +214,89 @@ export function createLightContainer(options: LightContainerOptions): LightConta
     }
   };
 
+  const execOnce = async (
+    argv: string[],
+    execOptions: ExecOptions = {},
+  ): Promise<ContainerExecResult> => {
+    const entry = guest(argv);
+    const request: ExecRequest = {
+      argv,
+      env: { ...options.env, ...execOptions.env },
+      cwd: normalisePath(execOptions.cwd ?? options.cwd ?? "/"),
+      ...(execOptions.stdin ? { stdin: execOptions.stdin } : {}),
+      ...(options.limits?.maxFileBytes !== undefined
+        ? { maxFileBytes: options.limits.maxFileBytes }
+        : {}),
+      ...(options.limits?.timeoutMs !== undefined ? { timeoutMs: options.limits.timeoutMs } : {}),
+    };
+    const run = { revoked: false };
+    live.add(run);
+    const wires: MountWire[] = mounts.map((mount) => ({
+      path: mount.path,
+      // Rooted and read-only here, in the parent: the guest sees the root as `/`, and its own
+      // `readOnly` check only gives the error early.
+      files: filesToWire(mount.files, () => run.revoked, {
+        ...(mount.root !== undefined ? { root: mount.root } : {}),
+        ...(mount.readOnly ? { readOnly: true } : {}),
+      }),
+      ...(mount.readOnly ? { readOnly: true } : {}),
+    }));
+
+    const started = Date.now();
+    const running = entry.exec(request, wires);
+    const timeoutMs = options.limits?.timeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await (timeoutMs === undefined
+      ? running
+      : Promise.race([
+          running,
+          new Promise<"timeout">((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), timeoutMs);
+          }),
+        ])
+    ).finally(() => {
+      clearTimeout(timer);
+      // Whatever the outcome, the run's wires die with it.
+      run.revoked = true;
+      live.delete(run);
+    });
+    const wallMs = Date.now() - started;
+
+    if (outcome === "timeout") {
+      // The isolate may still be running the script: it is ended, not reused.
+      running.catch(() => {});
+      end();
+      return {
+        exitCode: 124,
+        stdout: "",
+        stderr: "",
+        writeBackErrors: [],
+        timedOut: true,
+        wallMs,
+      };
+    }
+    return {
+      exitCode: outcome.exitCode,
+      stdout: outcome.stdout,
+      stderr: outcome.stderr,
+      writeBackErrors: outcome.writeBackErrors,
+      // QuickJS stops itself at the same limit, where the parent's timer may not run (workerd).
+      timedOut: outcome.timedOut === true,
+      wallMs,
+    };
+  };
+
+  // workerd's own Python is one interpreter per container, whose globals a run patches while it
+  // waits on its files: its runs take turns. The other engines start an instance per run.
+  let pythonTurn: Promise<unknown> = Promise.resolve();
+  const sharesInterpreter = (argv: string[]) => {
+    const command = argv[0] ?? "";
+    return (
+      options.engine.python === PYTHON_WORKERS &&
+      ENGINE_OF[command.slice(command.lastIndexOf("/") + 1)] === "python"
+    );
+  };
+
   return {
     get running() {
       return stubs.size > 0;
@@ -228,68 +311,10 @@ export function createLightContainer(options: LightContainerOptions): LightConta
     },
 
     async exec(argv, execOptions = {}) {
-      const entry = guest(argv);
-      const request: ExecRequest = {
-        argv,
-        env: { ...options.env, ...execOptions.env },
-        cwd: normalisePath(execOptions.cwd ?? options.cwd ?? "/"),
-        ...(execOptions.stdin ? { stdin: execOptions.stdin } : {}),
-        ...(options.limits?.maxFileBytes !== undefined
-          ? { maxFileBytes: options.limits.maxFileBytes }
-          : {}),
-        ...(options.limits?.timeoutMs !== undefined ? { timeoutMs: options.limits.timeoutMs } : {}),
-      };
-      const run = { revoked: false };
-      live.add(run);
-      const wires: MountWire[] = mounts.map((mount) => ({
-        path: mount.path,
-        files: filesToWire(mount.files, () => run.revoked),
-        ...(mount.root !== undefined ? { root: mount.root } : {}),
-        ...(mount.readOnly ? { readOnly: true } : {}),
-      }));
-
-      const started = Date.now();
-      const running = entry.exec(request, wires);
-      const timeoutMs = options.limits?.timeoutMs;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const outcome = await (timeoutMs === undefined
-        ? running
-        : Promise.race([
-            running,
-            new Promise<"timeout">((resolve) => {
-              timer = setTimeout(() => resolve("timeout"), timeoutMs);
-            }),
-          ])
-      ).finally(() => {
-        clearTimeout(timer);
-        // Whatever the outcome, the run's wires die with it.
-        run.revoked = true;
-        live.delete(run);
-      });
-      const wallMs = Date.now() - started;
-
-      if (outcome === "timeout") {
-        // The isolate may still be running the script: it is ended, not reused.
-        running.catch(() => {});
-        end();
-        return {
-          exitCode: 124,
-          stdout: "",
-          stderr: "",
-          writeBackErrors: [],
-          timedOut: true,
-          wallMs,
-        };
-      }
-      return {
-        exitCode: outcome.exitCode,
-        stdout: outcome.stdout,
-        stderr: outcome.stderr,
-        writeBackErrors: outcome.writeBackErrors,
-        // QuickJS stops itself at the same limit, where the parent's timer may not run (workerd).
-        timedOut: outcome.timedOut === true,
-        wallMs,
-      };
+      if (!sharesInterpreter(argv)) return execOnce(argv, execOptions);
+      const turn = pythonTurn.then(() => execOnce(argv, execOptions));
+      pythonTurn = turn.catch(() => {});
+      return turn;
     },
 
     async inspect() {

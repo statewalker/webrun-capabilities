@@ -92,6 +92,63 @@ describe("createLightContainer with engine.python = PYTHON_WORKERS on workerd", 
     expect(answer.result?.stdout).toBe("hi from a layer\nrefused True\n");
   }, 120_000);
 
+  it("keeps root and read-only limits out of the script's reach: the parent enforces them", async () => {
+    // The guest's routing runs in the script's own interpreter, so a hostile script can take the
+    // raw wires from it; what they reach must already be rooted and read-only.
+    const answer = await run({
+      files: { "/project/mine.txt": "mine", "/other/secret.txt": "not yours" },
+      root: "/project",
+      layer: { "/greet.py": "x = 1\n" },
+      argv: python(
+        [
+          "import gc, errno",
+          "from pyodide.ffi import run_sync, to_js",
+          "fs = [o for o in gc.get_objects() if type(o).__name__ == '_Mounts'][0]",
+          "wires = {m[0]: m[3] for m in fs.mounts}",
+          "for label, call in [",
+          "    ('layer', lambda: wires['/layers/lib']['write']('/greet.py', to_js(b'pwned'))),",
+          "    ('outside', lambda: bytes(run_sync(wires['/']['read']('/../other/secret.txt', 0, 100)).to_py())),",
+          "    ('raw', lambda: bytes(run_sync(wires['/']['read']('/other/secret.txt', 0, 100)).to_py())),",
+          "]:",
+          "    try:",
+          "        r = call()",
+          "        if label == 'layer': run_sync(r)",
+          "        print(label, 'reached', r)",
+          "    except Exception as e:",
+          "        print(label, 'refused', 'EROFS' if 'EROFS' in str(e) else type(e).__name__)",
+          "fs.mounts[:] = [(p, '/', False, f) for p, _, _, f in fs.mounts]",
+          "try:",
+          "    open('/layers/lib/greet.py', 'w').write('pwned')",
+          "    print('open reached')",
+          "except OSError as e:",
+          "    print('open refused', e.errno == errno.EROFS)",
+        ].join("\n"),
+      ),
+    });
+    expect(answer.result?.stdout).not.toContain("not yours");
+    expect(answer.result?.stdout).toContain("layer refused EROFS");
+    expect(answer.result?.stdout).toContain("open refused True");
+    expect(answer.layerFiles).toEqual({ "/greet.py": "x = 1\n" });
+    expect(answer.files["/other/secret.txt"]).toBe("not yours");
+    expect(answer.calls.filter((c) => c.endsWith(" /other/secret.txt"))).toEqual([]);
+  }, 120_000);
+
+  it("runs two commands of one container one after the other: neither sees the other's output or files", async () => {
+    // One Pyodide interpreter serves the container; a run patches its globals while it waits on
+    // file calls, so a second run at the same time waits its turn.
+    const loop = (name: string) =>
+      python(
+        `for i in range(20):\n  open('/${name}.txt', 'a').write(str(i))\n  print('${name}', i)`,
+      );
+    const answer = await run({ argv: loop("a"), alongside: loop("b") });
+    expect(answer.result?.stdout).toBe(Array.from({ length: 20 }, (_, i) => `a ${i}\n`).join(""));
+    expect(answer.alongside?.stdout).toBe(
+      Array.from({ length: 20 }, (_, i) => `b ${i}\n`).join(""),
+    );
+    const digits = Array.from({ length: 20 }, (_, i) => i).join("");
+    expect(answer.files).toEqual({ "/a.txt": digits, "/b.txt": digits });
+  }, 120_000);
+
   it("reaches nothing it was not given: no env bindings, no network", async () => {
     const answer = await run({ inspect: true });
     expect(answer.report?.env).toEqual([]);
