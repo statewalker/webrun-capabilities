@@ -2,7 +2,12 @@
 // request describes one scenario (files, a refused path, a layer, a command, limits); the answer
 // holds the run's result, the files afterwards and the calls the capability received.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { createLightContainer, type FilesCapability, type WorkerLoader } from "../../src/index.js";
+import {
+  createLightContainer,
+  type FilesCapability,
+  PYTHON_WORKERS,
+  type WorkerLoader,
+} from "../../src/index.js";
 import python from "./python.wasm";
 import quickjs from "./quickjs.wasm";
 
@@ -19,6 +24,8 @@ export interface Scenario {
   inspect?: boolean;
   /** The engines the container gets (default both). */
   engines?: ("python" | "quickjs")[];
+  /** `python-workers`: the runtime's own Python (workerd) in place of CPython for WASI. */
+  python?: "python-workers";
   /** Reads of this path wait `ms` first (a slow capability). */
   slow?: { path: string; ms: number };
   /** Milliseconds to wait after the first command, before the container is destroyed. */
@@ -122,9 +129,10 @@ export default {
     const container = createLightContainer({
       loader: env.LOADER,
       engine: Object.fromEntries(
-        Object.entries({ python, quickjs }).filter(([name]) =>
-          (scenario.engines ?? ["python", "quickjs"]).includes(name as never),
-        ),
+        Object.entries({
+          python: scenario.python === "python-workers" ? PYTHON_WORKERS : python,
+          quickjs,
+        }).filter(([name]) => (scenario.engines ?? ["python", "quickjs"]).includes(name as never)),
       ),
       capabilities: { files: mounts },
       ...(scenario.cwd ? { cwd: scenario.cwd } : {}),

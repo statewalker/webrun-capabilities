@@ -7,6 +7,7 @@ export {
   type LightContainer,
   type LightContainerLimits,
   type LightContainerOptions,
+  PYTHON_WORKERS,
   type WorkerCode,
   type WorkerLoader,
   type WorkerStub,

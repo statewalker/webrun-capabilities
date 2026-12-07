@@ -7,6 +7,7 @@ import type { Mount } from "../fs/mounts.js";
 import { normalisePath } from "../fs/paths.js";
 import type { WriteBackError } from "../fs/snapshot-fs.js";
 import { PYTHON_WORKER } from "./guest-python.generated.js";
+import { PYTHON_WORKERS_GUEST } from "./guest-python-workers.generated.js";
 import { QUICKJS_WORKER } from "./guest-quickjs.generated.js";
 import type { ExecRequest, IsolateReport } from "./protocol.js";
 import { filesToWire, type MountWire } from "./wire.js";
@@ -26,7 +27,11 @@ export interface WorkerStub {
 export interface WorkerCode {
   compatibilityDate: string;
   mainModule: string;
-  modules: Record<string, string | { wasm: WebAssembly.Module | Uint8Array | ArrayBuffer }>;
+  modules: Record<
+    string,
+    string | { wasm: WebAssembly.Module | Uint8Array | ArrayBuffer } | { py: string }
+  >;
+  compatibilityFlags?: string[];
   env: Record<string, unknown>;
   globalOutbound: unknown;
   limits?: { cpuMs?: number };
@@ -47,6 +52,14 @@ export interface LightContainerLimits {
 
 export type EngineModule = WebAssembly.Module | Uint8Array | ArrayBuffer;
 
+/**
+ * `engine.python`'s other choice: the runtime's own Python (workerd's Python Workers, Pyodide) in
+ * place of the caller's CPython for WASI. The runtime brings the interpreter (workerd downloads
+ * its Pyodide bundle); the guest reaches files per operation through `run_sync` (JSPI). workerd
+ * and Cloudflare only: cellb's Worker Loader runs no Python modules.
+ */
+export const PYTHON_WORKERS = "python-workers";
+
 export type EngineName = "python" | "quickjs";
 
 /** The engine a command runs on, by its `argv[0]`. */
@@ -65,7 +78,7 @@ export interface LightContainerOptions {
    * WASI; `quickjs` is the wasm of `@jitl/quickjs-wasmfile-release-asyncify` 0.32 (its `/wasm`
    * export), the build whose glue the guest carries.
    */
-  engine: { python?: EngineModule; quickjs?: EngineModule };
+  engine: { python?: EngineModule | typeof PYTHON_WORKERS; quickjs?: EngineModule };
   /** Everything the guest may reach. Nothing else is there. */
   capabilities?: {
     /** File mounts: the first is usually `/`; read-only ones are layers. */
@@ -134,7 +147,21 @@ export function createLightContainer(options: LightContainerOptions): LightConta
   // One isolate per engine, each set up at start() (the loader builds it on its first call).
   const stubs = new Map<EngineName, WorkerStub>();
 
-  const code = (name: EngineName) => (): WorkerCode => ({
+  const code = (name: EngineName) => (): WorkerCode =>
+    name === "python" && options.engine.python === PYTHON_WORKERS
+      ? {
+          compatibilityDate: options.compatibilityDate ?? DEFAULT_COMPATIBILITY_DATE,
+          compatibilityFlags: ["python_workers"],
+          mainModule: "main.py",
+          modules: { "main.py": { py: PYTHON_WORKERS_GUEST } },
+          env: {},
+          globalOutbound: options.capabilities?.fetch ?? null,
+          ...(options.limits?.cpuMs !== undefined
+            ? { limits: { cpuMs: options.limits.cpuMs } }
+            : {}),
+        }
+      : codeOf(name);
+  const codeOf = (name: EngineName): WorkerCode => ({
     compatibilityDate: options.compatibilityDate ?? DEFAULT_COMPATIBILITY_DATE,
     mainModule: "main.js",
     modules: {
