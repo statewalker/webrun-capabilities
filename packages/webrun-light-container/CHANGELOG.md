@@ -1,5 +1,13 @@
 # @statewalker/webrun-light-container
 
+## 0.2.0
+
+### Minor Changes
+
+- 8ea0bb6: `engine.python = PYTHON_WORKERS`: `python` runs on the runtime's own Python (workerd's Python
+  Workers) in the Worker Loader isolate, its files reached per operation through the given
+  capabilities (statewalker/statewalker-root#418).
+
 ## 0.1.0
 
 ### Minor Changes
