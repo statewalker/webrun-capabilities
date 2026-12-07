@@ -2,7 +2,7 @@
 // source) on a runtime: cellb on Node, or workerd from npm. Both get the same module and a
 // Worker Loader binding named LOADER.
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,9 +33,11 @@ export interface RunAnswer {
   };
   runningAfter?: boolean;
   afterwards?: RunAnswer["result"];
+  alongside?: RunAnswer["result"];
   report?: { env: string[]; network: string; jspi: boolean };
   error?: string;
   files: Record<string, string>;
+  layerFiles?: Record<string, string>;
   calls: string[];
 }
 
@@ -89,6 +91,13 @@ async function cellb(dir: string): Promise<Runtime> {
   };
 }
 
+/** Where workerd keeps the Pyodide bundle across runs. */
+function pyodideCache(): string {
+  const dir = process.env.PYODIDE_CACHE_DIR ?? join(tmpdir(), "light-container-pyodide");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 async function workerd(dir: string): Promise<Runtime> {
   writeFileSync(
     join(dir, "config.capnp"),
@@ -105,7 +114,15 @@ const config :Workerd.Config = (
   const { default: binary } = await import("workerd");
   const child = spawn(
     binary,
-    ["serve", join(dir, "config.capnp"), "--experimental", "--control-fd=3"],
+    [
+      "serve",
+      join(dir, "config.capnp"),
+      "--experimental",
+      "--control-fd=3",
+      // workerd's own Python (the python-workers engine) downloads its Pyodide bundle once, here;
+      // PYODIDE_CACHE_DIR lets a machine without DNS for it hand workerd a prefetched bundle.
+      `--pyodide-bundle-disk-cache-dir=${pyodideCache()}`,
+    ],
     { stdio: ["ignore", "inherit", "inherit", "pipe"] },
   );
   // SIGKILL: a workerd whose thread is stuck in a guest would not answer SIGTERM in time.

@@ -81,6 +81,43 @@ isolate at `timeoutMs` from outside on cellb, and `cpuMs` does on Cloudflare.
 Known limit: a promise rejected with no handler is not reported (QuickJS's rejection tracker isn't
 exposed), so an `async` entry point should catch its own errors.
 
+## The runtime's own Python on workerd
+
+```ts
+import { createLightContainer, PYTHON_WORKERS } from "@statewalker/webrun-light-container";
+
+const container = createLightContainer({
+  loader: env.LOADER,
+  engine: { python: PYTHON_WORKERS },   // workerd's Python Workers: no wasm from the caller
+  capabilities: { files: [{ path: "/", files: projectFiles }] },
+  cwd: "/project",
+});
+```
+
+`engine.python = PYTHON_WORKERS` runs `python` on the runtime's own Python (Pyodide, workerd's
+Python Workers) instead of the caller's CPython for WASI, for runtimes that bring one: workerd and
+Cloudflare. The deployment ships no interpreter; workerd downloads its Pyodide bundle once
+(`--pyodide-bundle-disk-cache-dir` keeps it). cellb's Worker Loader runs no Python modules.
+
+The isolate gets the same capabilities and nothing else (no bindings, `globalOutbound: null`).
+Files are reached per operation: the guest replaces `open`, `io.open` and the `os` file functions
+(`stat`, `listdir`, `scandir`, `mkdir`, `remove`, `rename`, `chdir`, ...) for the run, and each
+call waits on the capability through `run_sync` (JSPI). A file opened for writing is written back
+in one call when it is closed. Modules on `sys.path` entries under a mount are imported through the
+files too. A refusal (`EACCES`) is `PermissionError`, a read-only mount's `EROFS` an `OSError`.
+
+That routing runs inside the script's interpreter, so it is no boundary: a script can reach the
+raw mount wires. The parent is the boundary: it roots each wire at the mount's `root` and refuses
+every change to a read-only mount with `EROFS` before the call reaches the capability, whatever
+the guest does.
+
+Known limits: only those functions are routed (no file descriptors from `os.open`, no symlinks,
+no `os.walk` past `scandir`'s view), and the interpreter keeps its own modules where Pyodide
+keeps them. The interpreter is one per container: a container's commands run one at a time, and a
+run can leave changes in the interpreter (a patched module, an import hook) that the container's
+later runs inherit, with their stdin and env. Runs that must not trust each other get a container
+each. The guest is `guest/python-workers.py`.
+
 ## A container in Worker Loader isolates
 
 ```ts
