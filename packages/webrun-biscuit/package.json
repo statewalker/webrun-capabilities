@@ -3,7 +3,7 @@
   "version": "0.3.1",
   "private": false,
   "type": "module",
-  "description": "Biscuit authorization tokens in pure TypeScript: proto2 codec, Ed25519 and secp256r1 signature chain, Datalog engine, parser, authorizer and builder. No WASM, no Node built-ins — runs in Node, browsers, Workers and Durable Objects.",
+  "description": "Biscuit authorization tokens in pure TypeScript: proto2 codec, Ed25519 and secp256r1 signature chain, Datalog engine, parser, authorizer and builder. No WASM, no Node built-ins \u2014 runs in Node, browsers, Workers and Durable Objects.",
   "bugs": {
     "url": "https://github.com/statewalker/webrun-capabilities/issues"
   },
@@ -53,7 +53,8 @@
     "rimraf": "catalog:",
     "rolldown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "workerd": "catalog:"
   },
   "sideEffects": false,
   "publishConfig": {
