@@ -274,6 +274,7 @@ pnpm build         # dist/ plus declarations
 | `10-versions` | version bounds, feature gates, rejection of the deprecated v1/v2 corpora |
 | `11-parameters` | `{name}` binding, hostile strings, unbound and unused parameters |
 | `12-evaluate` | queries, their scope, token-less evaluation, failed-check rule text |
+| `14-workerd` | minting, attenuation, `verify`/`verifyAsync`, authorization and revocation inside a Worker under workerd (from npm), both root algorithms, tokens crossing between Node and the Worker |
 
 `scripts/mutate.mjs` is the check on all of it. It injects seventeen defects — a lenient protobuf decoder,
 wrapping i64 arithmetic, `check all` degraded to `check if`, a universally trusting authorizer, `deny`
