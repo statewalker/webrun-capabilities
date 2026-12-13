@@ -18,7 +18,7 @@ catalog:
   # The light container's tests on the runtimes it targets: cellb on Node, and workerd. workerd
   # also runs webrun-biscuit's token lifecycle (tests/14-workerd.test.ts).
   "@statewalker/cellb": ^0.18.0
-  workerd: 1.20261129.1
+  workerd: 1.20261208.1
   rolldown: ^1.2.12
   "@biomejs/biome": ^2.5.15
   "@types/node": ^26.6.4
