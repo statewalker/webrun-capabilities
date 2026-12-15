@@ -3,7 +3,7 @@
  *
  * Every `accepted` value below was read from `@biscuit-auth/biscuit-wasm@0.6.0`
  * (`Fact` / `Rule` / `Check.fromString`) on 2026-09-15, not inferred from the
- * specification. `tests/cross/05-grammar.test.ts` re-asks the reference for each
+ * specification. webrun-biscuit's `tests/cross/05-grammar.test.ts` re-asks the reference for each
  * row, so a row that stops matching it fails there rather than drifting here.
  *
  * The rule they add up to: a predicate or variable name is one or more of

@@ -8,6 +8,12 @@
 // because the reference's first `authorize` call on any Authorizer reports a
 // spurious timeout that `referenceOutcome` absorbs by retrying.
 export default {
+  resolve: {
+    alias: {
+      "@statewalker/webrun-datalog": new URL("../webrun-datalog/src/index.ts", import.meta.url)
+        .pathname,
+    },
+  },
   test: {
     globals: true,
     environment: "node",

@@ -46,14 +46,14 @@ const MUTATIONS = [
   },
   {
     name: "datalog/overflow-wraps",
-    file: "src/datalog.ts",
+    file: "../webrun-datalog/src/datalog.ts",
     find: '  if (v < I64_MIN || v > I64_MAX) throw new ExecutionError("Overflow");\n  return { t: "int", v };',
     replace: '  return { t: "int", v: BigInt.asIntN(64, v) };',
     note: "i64 arithmetic wraps instead of failing",
   },
   {
     name: "datalog/budget-between-iterations",
-    file: "src/datalog.ts",
+    file: "../webrun-datalog/src/datalog.ts",
     find: '    if ((++this.steps & 1023) === 0 && Date.now() >= this.deadline)\n      throw new ExecutionError("Timeout");',
     replace: "    this.steps++;",
     note: "the clock is only read between iterations — one exploding rule or check ignores maxTimeMs",
@@ -67,7 +67,7 @@ const MUTATIONS = [
   },
   {
     name: "datalog/check-all-is-any",
-    file: "src/datalog.ts",
+    file: "../webrun-datalog/src/datalog.ts",
     find: "        if (!res.v) return false;\n      }\n    }\n    return found;",
     replace:
       "        if (!res.v) return false;\n      }\n      return found;\n    }\n    return found;",
@@ -75,14 +75,14 @@ const MUTATIONS = [
   },
   {
     name: "datalog/trust-everything",
-    file: "src/datalog.ts",
+    file: "../webrun-datalog/src/datalog.ts",
     find: "    for (const id of origin.ids) if (!this.set.has(id)) return false;\n    return true;",
     replace: "    return true;",
     note: "every block is trusted by every rule — attenuation can grant rights",
   },
   {
     name: "datalog/strict-equality-lenient",
-    file: "src/datalog.ts",
+    file: "../webrun-datalog/src/datalog.ts",
     find: '      if (!strictEqable) throw new ExecutionError("InvalidType");',
     replace: "      if (!strictEqable) return bool(false);",
     note: "`===` across types returns false instead of raising a type error",

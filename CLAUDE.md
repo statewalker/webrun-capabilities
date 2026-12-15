@@ -1,7 +1,7 @@
 # webrun-capabilities — agent instructions
 
-Capabilities and confinement on web APIs: `@statewalker/webrun-biscuit` (Biscuit tokens and
-Datalog), and later `@statewalker/webrun-light-container`. A layer-0 project of the statewalker
+Capabilities and confinement on web APIs: `@statewalker/webrun-datalog` (the Datalog engine),
+`@statewalker/webrun-biscuit` (Biscuit tokens on it), and later `@statewalker/webrun-light-container`. A layer-0 project of the statewalker
 ecosystem, in the `p2p` subject.
 
 **Every session starts in [statewalker/statewalker-root](https://github.com/statewalker/statewalker-root)**:
