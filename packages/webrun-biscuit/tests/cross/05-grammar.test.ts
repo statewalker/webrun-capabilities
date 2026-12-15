@@ -1,13 +1,13 @@
 /**
  * The parser's name and arity rules against the reference itself.
  *
- * `tests/grammar-cases.ts` records what the reference decided; this re-asks it
+ * webrun-datalog's `tests/grammar-cases.ts` records what the reference decided; this re-asks it
  * for every row, and then for generated names, so neither the table nor our
  * parser can drift from the reference unnoticed.
  */
 import assert from "node:assert";
+import { GRAMMAR_CASES } from "../../../webrun-datalog/tests/grammar-cases.js";
 import { parse } from "../../src/parser.js";
-import { GRAMMAR_CASES } from "../grammar-cases.js";
 import { loadReference, type Reference } from "./reference.js";
 
 const ref: Reference | null = await loadReference();

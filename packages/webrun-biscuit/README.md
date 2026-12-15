@@ -189,8 +189,8 @@ Each module depends only on the ones above it.
 | --- | --- |
 | `src/proto.ts` | strict proto2 codec — BigInt int64, presence tracking, UTF-8 validation, unknown-field rejection |
 | `src/crypto.ts` | Ed25519 + secp256r1 chain, payload v0/v1, sealing, external signatures |
-| `src/datalog.ts` | term model, canonical keys, origin-tracked fixpoint engine, expression VM |
-| `src/parser.ts` | Datalog text syntax to the runtime model |
+| `src/datalog.ts` | re-exports `@statewalker/webrun-datalog`: term model, canonical keys, origin-tracked fixpoint engine, expression VM |
+| `src/parser.ts` | re-exports webrun-datalog's parser: Datalog text syntax to the runtime model |
 | `src/print.ts` | pretty-printer for error messages, world snapshots and `print()` |
 | `src/version.ts` | block version bounds and Datalog feature gates |
 | `src/authorizer.ts` | symbol resolution, block loading, authorization, world snapshots |
@@ -264,8 +264,6 @@ pnpm build         # dist/ plus declarations
 | --- | --- |
 | `01-proto` | byte-exact round-trip of all 38 sample tokens, i64 extremes, strict rejection |
 | `02-crypto` | signature chain outcomes and revocation ids for all samples |
-| `03-datalog` | engine unit tests ported from the Rust `datalog` module |
-| `04-parser` | terms, precedence, closures, scopes, predicate/expression disambiguation, the reference's name and arity rules |
 | `05-conformance` | the official `samples.json` corpus — 38 tokens, 50 validations |
 | `06-builder` | write path, corpus rebuilt from source, forged seals, deny policies |
 | `07-api` | base64 and the public facade |
