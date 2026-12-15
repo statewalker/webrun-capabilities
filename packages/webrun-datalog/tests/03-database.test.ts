@@ -63,6 +63,28 @@ describe("Database", () => {
     expect(grow.query("r($b) <- path(0, $b)")).toHaveLength(20);
   });
 
+  it("lets a query narrow the database's limits, never widen them", () => {
+    const db = new Database({ maxFacts: 3 }).add("p", 1).add("p", 2).add("p", 3);
+    expect(() => db.query("r($x) <- p($x)", { limits: { maxFacts: 1e9 } })).toThrow(/TooManyFacts/);
+    expect(() => db.query("r($x) <- p($x)", { limits: { maxFacts: undefined } })).toThrow(
+      /TooManyFacts/,
+    );
+    expect(() =>
+      new Database({ maxFacts: undefined })
+        .add("p", 1)
+        .add("p", 2)
+        .query("r($x) <- p($x)", {
+          limits: { maxFacts: 2 },
+        }),
+    ).toThrow(/TooManyFacts/);
+    expect(() =>
+      new Database()
+        .add("p", 1)
+        .add("p", 2)
+        .query("r($x) <- p($x)", { limits: { maxFacts: 2 } }),
+    ).toThrow(/TooManyFacts/);
+  });
+
   it("counts the facts it holds against maxFacts", () => {
     const db = new Database({ maxFacts: 3 }).add("p", 1).add("p", 2).add("p", 3);
     expect(() => db.query("r($x) <- p($x)")).toThrow(/TooManyFacts/);

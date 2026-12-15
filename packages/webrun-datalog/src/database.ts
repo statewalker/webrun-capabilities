@@ -104,13 +104,27 @@ function rulesAndFacts(src: string, params: Params | undefined): { rules: Rule[]
   return { rules, facts };
 }
 
+/** `limits`, lowered field by field by `narrow` (a wider or absent value changes nothing). */
+function narrower(limits: RunLimits, narrow: Partial<RunLimits> = {}): RunLimits {
+  return {
+    maxFacts: Math.min(limits.maxFacts, narrow.maxFacts ?? Number.POSITIVE_INFINITY),
+    maxIterations: Math.min(limits.maxIterations, narrow.maxIterations ?? Number.POSITIVE_INFINITY),
+    maxTimeMs: Math.min(limits.maxTimeMs, narrow.maxTimeMs ?? Number.POSITIVE_INFINITY),
+  };
+}
+
 export class Database {
   private readonly facts = new Map<string, Fact>();
   private readonly rules: Rule[] = [];
   private readonly limits: RunLimits;
 
   constructor(limits: Partial<RunLimits> = {}) {
-    this.limits = { ...DATABASE_LIMITS, ...limits };
+    // An absent or undefined field keeps the default.
+    this.limits = {
+      maxFacts: limits.maxFacts ?? DATABASE_LIMITS.maxFacts,
+      maxIterations: limits.maxIterations ?? DATABASE_LIMITS.maxIterations,
+      maxTimeMs: limits.maxTimeMs ?? DATABASE_LIMITS.maxTimeMs,
+    };
   }
 
   /** The number of distinct facts added. */
@@ -146,7 +160,7 @@ export class Database {
     const { rules, facts } = rulesAndFacts(src, options.params);
     if (rules.length !== 1 || facts.length !== 0)
       throw new ParseError("a query is exactly one rule");
-    const limits = { ...this.limits, ...options.limits };
+    const limits = narrower(this.limits, options.limits);
     if (this.facts.size >= limits.maxFacts) throw new ExecutionError("TooManyFacts");
     const world = new World();
     const origin = Origin.of(ORIGIN);
