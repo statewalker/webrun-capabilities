@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Database, ExecutionError, ParseError, termValue } from "../src/index.js";
+import { Database, ParseError, termValue } from "../src/index.js";
 
 const family = () =>
   new Database()
@@ -47,16 +47,20 @@ describe("Database", () => {
   });
 
   it("stops a query past its limits", () => {
-    const grow = new Database();
-    for (let i = 0; i < 50; i++) grow.add("e", i, i + 1);
+    // A chain of 20 edges: its closure holds 210 paths and takes 20 iterations.
+    const grow = new Database({ maxTimeMs: 10_000 });
+    for (let i = 0; i < 20; i++) grow.add("e", i, i + 1);
     grow.define("path($a, $b) <- e($a, $b); path($a, $c) <- path($a, $b), e($b, $c);");
-    expect(() => grow.query("r($a) <- path($a, $b)", { limits: { maxFacts: 200 } })).toThrow(
-      ExecutionError,
+    expect(() => grow.query("r($a) <- path($a, $b)", { limits: { maxFacts: 100 } })).toThrow(
+      /TooManyFacts/,
     );
     expect(() => grow.query("r($a) <- path($a, $b)", { limits: { maxIterations: 3 } })).toThrow(
       /TooManyIterations/,
     );
-    expect(grow.query("r($b) <- path(0, $b)")).toHaveLength(50);
+    expect(() => grow.query("r($a) <- path($a, $b)", { limits: { maxTimeMs: 0 } })).toThrow(
+      /Timeout/,
+    );
+    expect(grow.query("r($b) <- path(0, $b)")).toHaveLength(20);
   });
 
   it("counts the facts it holds against maxFacts", () => {
