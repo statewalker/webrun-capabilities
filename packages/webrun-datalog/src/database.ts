@@ -120,7 +120,7 @@ export class Database {
 
   /** Adds the fact `name(values…)`; a fact already there is not added twice. */
   add(name: string, ...values: ParamValue[]): this {
-    if (!NAME.test(name)) throw new ParseError(`not a predicate name: ${JSON.stringify(name)}`);
+    if (!NAME.test(name)) throw new ParseError(`not a predicate name: "${name}"`);
     const fact: Fact = {
       predicate: { name, terms: values.map((value, i) => paramTerm(`${name}#${i}`, value)) },
     };
