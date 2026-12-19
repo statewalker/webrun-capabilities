@@ -1,5 +1,18 @@
 # @statewalker/webrun-biscuit
 
+## 0.4.0
+
+### Minor Changes
+
+- 783ebd8: The Datalog engine and parser now come from `@statewalker/webrun-datalog`, a new dependency:
+  `ExecutionError`, `ParseError`, `Term`, `Predicate`, `RunLimits`, `ExternFn`, `Params` and
+  `ParamValue` are re-exported from it, with the same names and shapes.
+
+### Patch Changes
+
+- Updated dependencies [783ebd8]
+  - @statewalker/webrun-datalog@0.1.0
+
 ## 0.3.1
 
 ### Patch Changes
