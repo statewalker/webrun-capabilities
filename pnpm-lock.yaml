@@ -686,14 +686,14 @@ packages:
       esbuild:
         optional: true
 
-  '@statewalker/webrun-files-browser@0.12.0':
-    resolution: {integrity: sha512-HZhkQAHM3qGE77VlKvRdFxA5xHx4Do+4gOTF7Jm0omi6OHDNyUYpDKEmSKXweWFtMtmpqHtuP2r9qjW6w1PAbg==}
+  '@statewalker/webrun-files-browser@0.12.1':
+    resolution: {integrity: sha512-QZRhk9CXW1hGKFANlZq+LzQTngQ7ntr9Wc7D/Bd/LVMrvAuNQSUZV3pe2VSkzkyCDTC2DiBSHni8lRcyETT3fA==}
 
   '@statewalker/webrun-files-mem@0.12.1':
     resolution: {integrity: sha512-LX7Byo1Hosaxsq1ReN009um60YmiwpDK3lWZGHUwOL6fA3yFGDXFZD6x0rvpkJ+lVXSGtQdABgrMGNKl3PLirA==}
 
-  '@statewalker/webrun-files-node@0.12.0':
-    resolution: {integrity: sha512-csbL7FFDwvizDTLEEYEBQmCzRinlX5MI32RJjmxuzCzz5i49qkVkc/znbYwZ4Zm13R+baQ9yqbR2RsnhCjq9EA==}
+  '@statewalker/webrun-files-node@0.12.1':
+    resolution: {integrity: sha512-+ky0Iw/p7sg6AgR/MsabWu6rFOSnVZt+gSkaOvV1Hp8WfUd/VzR68ohVYiafyw81K5XqZDQq6WCwSwRYTY0CPA==}
 
   '@statewalker/webrun-files@0.12.1':
     resolution: {integrity: sha512-jkAoRQe51GoaqM/kPD80b1khWeAKbIbaqS8Q5f7jhQxKd6QZg3dCIyGKes7BphvRYb2re0bDbbelHl8i2s59Fw==}
@@ -1861,9 +1861,9 @@ snapshots:
       '@noble/hashes': 2.4.0
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
       '@statewalker/webrun-files': 0.12.1
-      '@statewalker/webrun-files-browser': 0.12.0
+      '@statewalker/webrun-files-browser': 0.12.1
       '@statewalker/webrun-files-mem': 0.12.1
-      '@statewalker/webrun-files-node': 0.12.0
+      '@statewalker/webrun-files-node': 0.12.1
       '@statewalker/webrun-http-browser': 0.19.0
       '@statewalker/webrun-http-streams': 0.8.2
       '@statewalker/webrun-msgpack': 0.16.0
@@ -1887,7 +1887,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@statewalker/webrun-files-browser@0.12.0':
+  '@statewalker/webrun-files-browser@0.12.1':
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
@@ -1895,7 +1895,7 @@ snapshots:
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
-  '@statewalker/webrun-files-node@0.12.0':
+  '@statewalker/webrun-files-node@0.12.1':
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
