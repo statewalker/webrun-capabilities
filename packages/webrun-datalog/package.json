@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/webrun-datalog",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "type": "module",
   "description": "A Datalog engine in pure TypeScript: terms, rules with expressions, a fixpoint with run limits, the Biscuit Datalog text syntax, and a small fact database for named queries. No WASM, no Node built-ins: runs in Node, browsers, Workers and Durable Objects.",
